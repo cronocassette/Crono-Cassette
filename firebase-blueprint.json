@@ -1,0 +1,265 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil de usuario autenticado (cliente productor o administrador de planta) en el CRM de Crono Cassette.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["CLIENT", "ADMIN"] },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "companyOrLabel": { "type": "string", "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "rut": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "name", "role", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registro confiable de UID con privilegios de administrador en planta.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "AdminEmailInvite": {
+      "title": "AdminEmailInvite",
+      "description": "Lista blanca de correos electrónicos autorizados como administradores de planta.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "addedBy", "createdAt"]
+    },
+    "PricingConfig": {
+      "title": "PricingConfig",
+      "description": "Matriz de costos de producción basada en la plantilla Excel Crono Cassette (CLP/USD).",
+      "type": "object",
+      "properties": {
+        "cassetteBaseClp": { "type": "number" },
+        "tapeMinuteCostClp": { "type": "number" },
+        "chromeSurchargeClp": { "type": "number" },
+        "shellSolidDeltaClp": { "type": "number" },
+        "shellTintedDeltaClp": { "type": "number" },
+        "shellClearDeltaClp": { "type": "number" },
+        "shellMetallicDeltaClp": { "type": "number" },
+        "fiveScrewDeltaClp": { "type": "number" },
+        "gestionComercialClp": { "type": "number" },
+        "dimensionadoModoDefault": { "type": "string", "enum": ["AUTO", "MANUAL"] },
+        "dimensionadoAutoClp": { "type": "number" },
+        "dimensionadoManualClp": { "type": "number" },
+        "procesoMasterClp": { "type": "number" },
+        "cassetteTestSonyClp": { "type": "number" },
+        "duplicacionEnsambleClp": { "type": "number" },
+        "depreciacionMaquinasClp": { "type": "number" },
+        "otroTallerClp": { "type": "number" },
+        "imprentaUvCassetteUnitClp": { "type": "number" },
+        "imprentaTampo1UnitClp": { "type": "number" },
+        "imprentaTampo2UnitClp": { "type": "number" },
+        "adhesivoCassetteUnitClp": { "type": "number" },
+        "fajaCajaCartonUnitClp": { "type": "number" },
+        "cuponDescargaUnitClp": { "type": "number" },
+        "barcodeStickerUnitClp": { "type": "number" },
+        "otroImprenta1LotClp": { "type": "number" },
+        "caratulaPanel1UnitClp": { "type": "number" },
+        "caratulaPanel2UnitClp": { "type": "number" },
+        "caratulaPanel3UnitClp": { "type": "number" },
+        "caratulaPanel4PlusUnitClp": { "type": "number" },
+        "caratulaSetup50a75Clp": { "type": "number" },
+        "caratulaSetup75a100Clp": { "type": "number" },
+        "trasladoImprentaClp": { "type": "number" },
+        "norelcoBlackDeltaClp": { "type": "number" },
+        "norelcoFluoDeltaClp": { "type": "number" },
+        "selladoUnitClp": { "type": "number" },
+        "otroFinalClp": { "type": "number" },
+        "utilidadMenor50Pct": { "type": "number" },
+        "utilidadMayorIgual50Pct": { "type": "number" },
+        "analogPreMasteringClp": { "type": "number" },
+        "ivaPct": { "type": "number" },
+        "usdToClpRate": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cassetteBaseClp", "utilidadMenor50Pct", "utilidadMayorIgual50Pct", "usdToClpRate", "updatedAt"]
+    },
+    "C0Shell": {
+      "title": "C0Shell",
+      "description": "Modelo físico de carcasa C-0 en inventario del taller.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sku": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["SOLID_COLOR", "TINTED_TRANSPARENT", "FULL_CLEAR", "METALLIC"] },
+        "bgHex": { "type": "string", "maxLength": 40 },
+        "textColor": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "maxLength": 600 },
+        "stockUnits": { "type": "integer" },
+        "unitCostClp": { "type": "number" },
+        "inStock": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 500 },
+        "finishLabel": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sku", "name", "type", "stockUnits", "inStock", "updatedAt"]
+    },
+    "StoreRelease": {
+      "title": "StoreRelease",
+      "description": "Edición física de cassette a la venta en Crono Store.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "artist": { "type": "string", "maxLength": 140 },
+        "label": { "type": "string", "maxLength": 120 },
+        "catalogNumber": { "type": "string", "maxLength": 40 },
+        "year": { "type": "integer" },
+        "genre": { "type": "string", "maxLength": 60 },
+        "priceClp": { "type": "number" },
+        "priceUsd": { "type": "number" },
+        "stockUnits": { "type": "integer" },
+        "isSoldOut": { "type": "boolean" },
+        "shellColorHex": { "type": "string", "maxLength": 40 },
+        "shellColorName": { "type": "string", "maxLength": 80 },
+        "tapeFormulation": { "type": "string", "enum": ["TYPE_I_FERRIC", "TYPE_II_CHROME_COBALT"] },
+        "cLength": { "type": "integer" },
+        "packagingDesc": { "type": "string", "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 800 },
+        "tracksSideA": { "type": "array" },
+        "tracksSideB": { "type": "array" },
+        "isFeatured": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "artist", "catalogNumber", "priceClp", "stockUnits", "isSoldOut", "updatedAt"]
+    },
+    "SavedQuote": {
+      "title": "SavedQuote",
+      "description": "Cotización personalizada guardada por un usuario cliente.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quoteSerial": { "type": "string", "maxLength": 40 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "projectTitle": { "type": "string", "maxLength": 140 },
+        "artistName": { "type": "string", "maxLength": 140 },
+        "catalogNumber": { "type": "string", "maxLength": 40 },
+        "config": { "type": "object" },
+        "quote": { "type": "object" },
+        "shellColorHex": { "type": "string", "maxLength": 40 },
+        "shellColorName": { "type": "string", "maxLength": 80 },
+        "assets": { "type": "object" },
+        "shipping": { "type": "object" },
+        "billing": { "type": "object" },
+        "productionNotes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["DRAFT", "SAVED", "CONVERTED_TO_ORDER"] },
+        "convertedOrderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "quoteSerial", "userId", "projectTitle", "artistName", "config", "quote", "status", "createdAt", "updatedAt"]
+    },
+    "CassetteOrder": {
+      "title": "CassetteOrder",
+      "description": "Orden de fabricación activa en el pipeline de 10 etapas del ERP.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "quoteSerial": { "type": "string", "maxLength": 40 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "projectTitle": { "type": "string", "maxLength": 140 },
+        "artistName": { "type": "string", "maxLength": 140 },
+        "catalogNumber": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string" },
+        "priority": { "type": "string", "enum": ["NORMAL", "HIGH", "RUSH"] },
+        "config": { "type": "object" },
+        "quote": { "type": "object" },
+        "shellColorHex": { "type": "string", "maxLength": 40 },
+        "shellColorName": { "type": "string", "maxLength": 80 },
+        "assets": { "type": "object" },
+        "digitalProof": { "type": "object" },
+        "preflightReview": { "type": "object" },
+        "shipping": { "type": "object" },
+        "billing": { "type": "object" },
+        "depositPaid": { "type": "boolean" },
+        "balancePaid": { "type": "boolean" },
+        "factoryNotes": { "type": "string", "maxLength": 1500 },
+        "trackingNumber": { "type": "string", "maxLength": 80 },
+        "productionLogs": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderNumber", "userId", "projectTitle", "artistName", "status", "priority", "config", "quote", "depositPaid", "balancePaid", "createdAt", "updatedAt"]
+    },
+    "StoreOrder": {
+      "title": "StoreOrder",
+      "description": "Compra de ediciones físicas de la tienda Crono Store.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerEmail": { "type": "string", "maxLength": 160 },
+        "shippingMethod": { "type": "string", "enum": ["starken", "chilexpress", "pickup"] },
+        "shippingAddress": { "type": "string", "maxLength": 240 },
+        "totalClp": { "type": "number" },
+        "authCode": { "type": "string", "maxLength": 64 },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderNumber", "buyerName", "buyerEmail", "totalClp", "items", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfiles de clientes y administradores registrados vía Google Auth."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Documento de verificación de rol administrador por UID."
+    },
+    "/adminEmails/{emailId}": {
+      "schema": { "$ref": "#/entities/AdminEmailInvite" },
+      "description": "Correos invitados/autorizados para privilegios de administrador en planta."
+    },
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/PricingConfig" },
+      "description": "Configuración indexada de costos de producción Excel (configId = 'pricing')."
+    },
+    "/c0Shells/{shellId}": {
+      "schema": { "$ref": "#/entities/C0Shell" },
+      "description": "Catálogo fotográfico y stock de carcasas C-0 en planta."
+    },
+    "/releases/{releaseId}": {
+      "schema": { "$ref": "#/entities/StoreRelease" },
+      "description": "Catálogo público de ediciones en cassette de Crono Store."
+    },
+    "/quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/SavedQuote" },
+      "description": "Cotizaciones guardadas por clientes."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/CassetteOrder" },
+      "description": "Órdenes activas de duplicación en el ERP de planta."
+    },
+    "/storeOrders/{storeOrderId}": {
+      "schema": { "$ref": "#/entities/StoreOrder" },
+      "description": "Pedidos pagados de ediciones físicas de la tienda."
+    }
+  }
+}

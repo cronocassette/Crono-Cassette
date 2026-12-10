@@ -1,0 +1,325 @@
+// Prisma Schema for Retro-Press Engine: Cassette Duplication & Manufacturing ERP
+// Supports dual-stage 50/50 payments, audio assets, digital proofs, catalog pricing matrix, and factory step audits
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  CLIENT
+  OPERATOR
+  ADMIN
+}
+
+enum OrderStatus {
+  DRAFT
+  ORDER_PLACED_DEPOSIT_OK       // [01] Initial deposit received, files queued
+  PREFLIGHT_QC                  // [02] Audio runtime & print PDF sanity checking
+  PROOF_SENT_TO_CLIENT          // [03] Digital proof generated, awaiting sign-off
+  MASTERING_AND_TAPE_CUT        // [04] Pancake tape cut to exact C-Length
+  DUPLICATION_IN_PROGRESS       // [05] Real-time or high-speed bin duplication
+  PRINT_SHOP                    // [06] J-Cards, O-Cards, UV shell direct printing
+  ASSEMBLY_AND_PACKAGING        // [07] Casing, J-Card insertion, poly shrinkwrap
+  QA_PASSED_AWAITING_BALANCE    // [08] QA photos uploaded, remaining 50% invoice sent
+  BALANCE_SETTLED               // [09] 100% paid, shipping label generated
+  DISPATCHED                    // [10] Package handed to carrier with tracking
+  CANCELLED
+}
+
+enum TapeFormulation {
+  TYPE_I_FERRIC           // Normal bias, warm tape saturation
+  TYPE_II_CHROME_COBALT   // High bias, low noise, crisp high-end response
+}
+
+enum ShellType {
+  SOLID_COLOR
+  TINTED_TRANSPARENT
+  FULL_CLEAR
+  METALLIC
+}
+
+enum ShellMechanism {
+  WELDED_SONIC_SEAL
+  FIVE_SCREW_VINTAGE
+}
+
+enum LeaderTapeColor {
+  STANDARD_CLEAR
+  NEON_RED
+  COBALT_BLUE
+}
+
+enum ShellPrintMethod {
+  DIRECT_UV_LED_4COLOR
+  TAMPOGRAPHY_1COLOR
+  TAMPOGRAPHY_2COLOR
+  PAPER_LABEL_DIE_CUT
+  NONE_BLANK
+}
+
+enum JCardType {
+  J_0_STANDARD_1PANEL
+  J_1_EXTENDED_2PANEL
+  J_2_EXTENDED_3PANEL
+  J_3_EXTENDED_4PANEL
+  J_4_EXTENDED_5PANEL
+  J_5_EXTENDED_6PANEL
+  NONE
+}
+
+enum PackagingCaseType {
+  NORELCO_CLEAR_CLEAR
+  NORELCO_CLEAR_BLACK
+  NORELCO_ALL_BLACK
+  NORELCO_FLUORESCENT
+  CARDBOARD_O_CARD_ONLY
+  NONE_BULK
+}
+
+enum PaymentType {
+  DEPOSIT_50_PERCENT
+  BALANCE_50_PERCENT
+  FULL_SETTLEMENT
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+enum CatalogCategory {
+  SHELL
+  PACKAGING
+  PRINT
+  TAPE_STOCK
+  SERVICE
+}
+
+model User {
+  id               String              @id @default(uuid())
+  email            String              @unique
+  name             String?
+  role             UserRole            @default(CLIENT)
+  phone            String?
+  companyName      String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  projects         Project[]
+  orders           Order[]
+  productionLogs   ProductionStepLog[]
+
+  @@index([email])
+}
+
+model Project {
+  id                 String              @id @default(uuid())
+  userId             String
+  title              String
+  artist             String
+  catalogNumber      String              // e.g., "RETRO-042"
+  genre              String?
+  targetReleaseDate  DateTime?
+  isArchived         Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  configuration      ProjectConfiguration?
+  assets             ProjectAssets?
+  orders             Order[]
+
+  @@index([userId])
+}
+
+model ProjectConfiguration {
+  id                 String              @id @default(uuid())
+  projectId          String              @unique
+  quantity           Int                 @default(100) // 50, 100, 250, 500, 1000+
+  
+  // Tape Technical Specs
+  sideADurationSec   Int                 @default(1200) // 20 mins
+  sideBDurationSec   Int                 @default(1200) // 20 mins
+  calculatedCLength  Int                 @default(40)   // ceil(max(A, B) * 2)
+  tapeFormulation    TapeFormulation     @default(TYPE_I_FERRIC)
+  
+  // Shell Specs
+  shellType          ShellType           @default(SOLID_COLOR)
+  shellColorHex      String              @default("#18181B")
+  shellColorName     String              @default("Onyx Black")
+  mechanism          ShellMechanism      @default(FIVE_SCREW_VINTAGE)
+  leaderTapeColor    LeaderTapeColor     @default(NEON_RED)
+  
+  // Print & Labeling Specs
+  printMethod        ShellPrintMethod    @default(DIRECT_UV_LED_4COLOR)
+  printInkColors     String?             // e.g. "White + Fluo Yellow"
+  labelPaperFinish   String?             // "Gloss", "Matte", "Fluorescent Kraft"
+  
+  // Packaging Specs
+  jCardType          JCardType           @default(J_2_EXTENDED_3PANEL)
+  packagingCase      PackagingCaseType   @default(NORELCO_CLEAR_CLEAR)
+  includeOCardSlipcase Boolean           @default(false)
+  polyShrinkwrapped  Boolean             @default(true)
+  
+  // Engineering & Mastering Services
+  analogPreMastering Boolean             @default(false)
+  automatedPdfCheck  Boolean             @default(true)
+
+  project            Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+}
+
+model ProjectAssets {
+  id                 String              @id @default(uuid())
+  projectId          String              @unique
+  
+  // Side A Audio Master
+  audioSideAUrl      String?
+  audioSideAFileName String?
+  audioSideADuration Float?              // Exact seconds from Web Audio inspection
+  audioSideASampleRate Int?              // e.g. 44100, 48000, 96000
+  audioSideABitDepth Int?                // e.g. 16, 24
+  
+  // Side B Audio Master
+  audioSideBUrl      String?
+  audioSideBFileName String?
+  audioSideBDuration Float?              // Exact seconds
+  audioSideBSampleRate Int?
+  audioSideBBitDepth Int?
+
+  // Graphic Artworks
+  jCardPdfUrl        String?
+  jCardFileName      String?
+  shellPrintPdfUrl   String?
+  shellPrintFileName String?
+  oCardPdfUrl        String?
+
+  // Automated Pre-flight Results
+  preflightPassed    Boolean             @default(false)
+  preflightIssues    Json?               // [{ "type": "DPI_WARNING", "message": "J-Card image is 240 DPI, recommended 300 DPI" }]
+  
+  // Digital Proof Approval
+  digitalProofUrl    String?             // Factory generated preview render
+  proofApproved      Boolean             @default(false)
+  proofApprovedAt    DateTime?
+  proofApprovalHash  String?             // SHA-256 cryptographic sign-off verification
+  proofApprovedByIp  String?
+
+  project            Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+}
+
+model Order {
+  id                 String              @id @default(uuid())
+  orderNumber        String              @unique // e.g. "PO-88-0042"
+  userId             String
+  projectId          String
+  status             OrderStatus         @default(ORDER_PLACED_DEPOSIT_OK)
+  
+  // Pricing Breakdown (stored in cents / smallest currency unit)
+  quantity           Int
+  unitPriceCents     Int
+  subtotalCents      Int
+  shippingCents      Int
+  taxCents           Int
+  totalAmountCents   Int
+  
+  // Split Payment Milestones (50% / 50%)
+  depositAmountCents Int                 // 50% charged at checkout
+  depositPaidAt      DateTime?
+  balanceAmountCents Int                 // Remaining 50% charged upon QA pass
+  balancePaidAt      DateTime?
+  
+  // Shipping & Tracking
+  shippingRecipient  String
+  shippingAddress1   String
+  shippingAddress2   String?
+  shippingCity       String
+  shippingState      String
+  shippingZip        String
+  shippingCountry    String              @default("US")
+  carrierName        String?             // "UPS Ground", "DHL Express"
+  trackingNumber     String?
+  estimatedDelivery  DateTime?
+
+  // High-Res Factory QA Photos (for Client Balance Approval)
+  qaProofPhotos      String[]            @default([])
+  qaTechnicianNotes  String?
+
+  user               User                @relation(fields: [userId], references: [id])
+  project            Project             @relation(fields: [projectId], references: [id])
+  payments           Payment[]
+  productionLogs     ProductionStepLog[]
+
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([status])
+}
+
+model Payment {
+  id                 String              @id @default(uuid())
+  orderId            String
+  stripePaymentIntentId String?          @unique
+  stripeSessionId    String?
+  paymentType        PaymentType
+  amountCents        Int
+  currency           String              @default("usd")
+  status             PaymentStatus       @default(PENDING)
+  failureReason      String?
+  receiptUrl         String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  order              Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([stripePaymentIntentId])
+}
+
+model CatalogItems {
+  id                 String              @id @default(uuid())
+  sku                String              @unique
+  category           CatalogCategory
+  name               String
+  description        String?
+  inStock            Boolean             @default(true)
+  stockUnitsOnHand   Int                 @default(5000)
+  
+  // Tiered Pricing Matrix
+  tier50UnitPrice    Int                 // Cents per unit for qty 50
+  tier100UnitPrice   Int                 // Cents per unit for qty 100
+  tier250UnitPrice   Int                 // Cents per unit for qty 250
+  tier500UnitPrice   Int                 // Cents per unit for qty 500
+  tier1000UnitPrice  Int                 // Cents per unit for qty 1000+
+  
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+}
+
+model ProductionStepLog {
+  id                 String              @id @default(uuid())
+  orderId            String
+  userId             String?             // Operator who transitioned the step
+  fromStatus         OrderStatus?
+  toStatus           OrderStatus
+  notes              String?
+  timestamp          DateTime            @default(now())
+
+  order              Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user               User?               @relation(fields: [userId], references: [id])
+
+  @@index([orderId])
+}

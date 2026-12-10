@@ -1,0 +1,6 @@
+{
+  "name": "Crono Cassette",
+  "description": "Plataforma de duplicación y manufactura de cassettes de audio y tienda de ediciones independientes. Estética retro 80s Hi-Fi, cotizador con inspección Web Audio, ERP de fábrica y gestión de matriz de costos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

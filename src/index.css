@@ -1,0 +1,413 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   CRONO CASSETTE — SISTEMA VISUAL INDUSTRIAL ANALÓGICO (VERSIÓN INICIAL)
+   ========================================================================== */
+
+@layer base {
+  :root {
+    --border-width: 2px;
+    --border-heavy: 2px;
+    --radius-card: 0px;
+    --radius-control: 0px;
+    --radius-badge: 0px;
+
+    /* Polaridad Clara — Papel Archivo Crema + Ámbar Industrial + Tinta Negra */
+    --bg-canvas: #ECECE7;
+    --bg-surface: #F8F5EE;
+    --bg-surface-alt: #E2E1DC;
+    --bg-surface-invert: #09090B;
+
+    --text-primary: #09090B;
+    --text-secondary: #43454B;
+    --text-muted: #6E717A;
+    --text-invert: #F8F5EE;
+
+    --border-color: #09090B;
+    --border-strong: #09090B;
+    --border-subtle: rgba(9, 9, 11, 0.22);
+    --shadow-color: #09090B;
+
+    --shadow-hard-sm: 2px 2px 0px var(--shadow-color);
+    --shadow-hard-md: 4px 4px 0px var(--shadow-color);
+    --shadow-hard-lg: 6px 6px 0px var(--shadow-color);
+    --elevation-subtle: var(--shadow-hard-md);
+
+    --logo-filter: brightness(0);
+
+    /* Acento protagonista: Ámbar Dorada Crono */
+    --accent-primary: #EAA81B;
+    --accent-primary-hover: #DA980C;
+    --accent-ink: #09090B;
+    --accent-tint: rgba(234, 168, 27, 0.16);
+    --accent-secondary: #C86D0A;
+
+    /* Semántica de planta y QC */
+    --status-ok-bg: #ECFDF5;
+    --status-ok-border: #15803D;
+    --status-ok-text: #14532D;
+    --status-warn-bg: #FEF9E7;
+    --status-warn-border: #C86D0A;
+    --status-warn-text: #78350F;
+    --status-danger-bg: #FEF2F2;
+    --status-danger-border: #DC2626;
+    --status-danger-text: #7F1D1D;
+    --status-info-bg: #EFF6FF;
+    --status-info-border: #0284C7;
+    --status-info-text: #0C4A6E;
+
+    --scanline-color: rgba(9, 9, 11, 0.03);
+
+    /* Tipografía técnica inicial */
+    --font-display: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --text-hero: clamp(2rem, 4.8vw, 3.35rem);
+    --text-h1: clamp(1.45rem, 2.5vw, 2.1rem);
+    --text-h2: clamp(1.1rem, 1.6vw, 1.35rem);
+    --text-h3: clamp(0.95rem, 1.2vw, 1.1rem);
+    --text-body: clamp(0.875rem, 0.9vw, 0.96875rem);
+
+    --motion-fast: 130ms;
+    --motion-base: 180ms;
+    --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  /* MODO OSCURO — ESTUDIO NOCTURNO */
+  .dark {
+    --bg-canvas: #0D0E11;
+    --bg-surface: #16181D;
+    --bg-surface-alt: #20232B;
+    --bg-surface-invert: #F8F5EE;
+
+    --text-primary: #F8F5EE;
+    --text-secondary: #B4B8C2;
+    --text-muted: #848A96;
+    --text-invert: #09090B;
+
+    --border-color: #3F4452;
+    --border-strong: #F8F5EE;
+    --border-subtle: rgba(248, 245, 238, 0.16);
+    --shadow-color: #000000;
+
+    --shadow-hard-sm: 2px 2px 0px #000000;
+    --shadow-hard-md: 4px 4px 0px #000000;
+    --shadow-hard-lg: 6px 6px 0px #000000;
+    --elevation-subtle: var(--shadow-hard-md);
+
+    --logo-filter: brightness(0) invert(1);
+
+    --accent-primary: #EAA81B;
+    --accent-primary-hover: #F5B82E;
+    --accent-ink: #09090B;
+    --accent-tint: rgba(234, 168, 27, 0.18);
+    --accent-secondary: #F5B82E;
+
+    --status-ok-bg: rgba(21, 128, 61, 0.25);
+    --status-ok-border: #22C55E;
+    --status-ok-text: #86EFAC;
+    --status-warn-bg: rgba(200, 109, 10, 0.25);
+    --status-warn-border: #F59E0B;
+    --status-warn-text: #FDE68A;
+    --status-danger-bg: rgba(220, 38, 38, 0.28);
+    --status-danger-border: #EF4444;
+    --status-danger-text: #FCA5A5;
+    --status-info-bg: rgba(2, 132, 199, 0.28);
+    --status-info-border: #38BDF8;
+    --status-info-text: #BAE6FD;
+
+    --scanline-color: rgba(255, 255, 255, 0.03);
+  }
+
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--accent-primary);
+    color: var(--accent-ink);
+  }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* ==========================================================================
+   TIPOGRAFÍA & MARCA
+   ========================================================================== */
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.type-hero {
+  font-family: var(--font-display);
+  font-size: var(--text-hero);
+  line-height: 1.05;
+  letter-spacing: 0.05em;
+  text-wrap: balance;
+}
+
+.type-h1 {
+  font-family: var(--font-display);
+  font-size: var(--text-h1);
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-wrap: balance;
+}
+
+.type-h2 {
+  font-family: var(--font-display);
+  font-size: var(--text-h2);
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+
+.logo-mark {
+  filter: var(--logo-filter);
+  transition: opacity var(--motion-fast) var(--motion-ease);
+}
+
+/* ==========================================================================
+   SUPERFICIES & BORDES INDUSTRIALES (HARD SHADOWS)
+   ========================================================================== */
+.bg-archival-canvas {
+  background-color: var(--bg-canvas);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--scanline-color) 0px,
+    var(--scanline-color) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+.editorial-card {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-hard-md);
+}
+
+.editorial-card-sm {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-hard-sm);
+}
+
+.editorial-card-interactive {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-hard-md);
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease);
+}
+
+.editorial-card-interactive:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: var(--shadow-hard-lg);
+}
+
+.editorial-card-interactive:active {
+  transform: translate(1px, 1px);
+  box-shadow: var(--shadow-hard-sm);
+}
+
+.editorial-panel {
+  background-color: var(--bg-surface-alt);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-card);
+}
+
+.editorial-panel-firm {
+  background-color: var(--bg-surface-alt);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+}
+
+/* ==========================================================================
+   CONTROLES Y BOTONES INDUSTRIALES
+   ========================================================================== */
+.editorial-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-hard-sm);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    box-shadow var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease),
+    color var(--motion-fast) var(--motion-ease);
+}
+
+.editorial-btn:not(:disabled):hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0px var(--shadow-color);
+}
+
+.editorial-btn:not(:disabled):active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0px var(--shadow-color);
+}
+
+.editorial-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* Botón protagonista: Ámbar Dorada Crono con tinta negra */
+.editorial-btn-primary {
+  background-color: var(--accent-primary);
+  color: var(--accent-ink);
+  border-color: var(--border-strong);
+}
+
+.editorial-btn-primary:not(:disabled):hover {
+  background-color: var(--accent-primary-hover);
+  color: var(--accent-ink);
+}
+
+.editorial-btn-accent {
+  background-color: var(--accent-primary);
+  color: var(--accent-ink);
+  border-color: var(--border-strong);
+}
+
+.editorial-btn-accent:not(:disabled):hover {
+  background-color: var(--accent-primary-hover);
+}
+
+.editorial-btn-ink {
+  background-color: var(--bg-surface-invert);
+  color: var(--text-invert);
+  border-color: var(--border-strong);
+}
+
+.editorial-btn-ink:not(:disabled):hover {
+  opacity: 0.9;
+}
+
+.editorial-btn-ghost {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.editorial-btn-ghost:not(:disabled):hover {
+  background-color: var(--bg-surface-alt);
+}
+
+.editorial-input {
+  width: 100%;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-control);
+  transition:
+    border-color var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease);
+}
+
+.editorial-input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+.editorial-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1.5px solid var(--border-color);
+  border-radius: var(--radius-badge);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.16rem 0.45rem;
+}
+
+/* ==========================================================================
+   PREFERS-REDUCED-MOTION
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .editorial-card-interactive:hover,
+  .editorial-card-interactive:active,
+  .editorial-btn:hover,
+  .editorial-btn:active {
+    transform: none !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media print {
+  body {
+    background: white !important;
+    color: black !important;
+  }
+  .bg-archival-canvas {
+    background: white !important;
+    background-image: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+}
