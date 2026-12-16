@@ -16,12 +16,15 @@ jobs:
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
+
+      - name: Configurar Bun
+        uses: oven-sh/setup-bun@v2
 
       - name: Instalar dependencias y compilar
         run: |
-          npm install --no-audit --no-fund
-          npm run build
+          bun install --frozen-lockfile
+          bun run build
 
       - name: Publicar en Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@v0
