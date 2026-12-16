@@ -1,6 +1,6 @@
 {
   "firestore": {
-    "database": "ai-studio-retropressengine-d1f3bb5c-3302-4643-b722-b04316fc8e05",
+    "database": "(default)",
     "rules": "firestore.rules"
   },
   "hosting": {

@@ -26,18 +26,19 @@ interface CronoFirebaseConfig {
   firestoreDatabaseId: string;
   storageBucket?: string;
   messagingSenderId?: string;
+  measurementId?: string;
   oAuthClientId?: string;
 }
 
 const DEFAULT_FIRESTORE_CONFIG: CronoFirebaseConfig = {
-  projectId: 'fourth-charmer-g0z9n',
-  appId: '1:585413624289:web:d93c668957d2ff84be52a0',
-  apiKey: 'AIzaSyAuXN8YKMagvQkNCLoDnC0rq_kjsCHVSio',
-  authDomain: 'fourth-charmer-g0z9n.firebaseapp.com',
-  firestoreDatabaseId: 'ai-studio-retropressengine-d1f3bb5c-3302-4643-b722-b04316fc8e05',
-  storageBucket: 'fourth-charmer-g0z9n.firebasestorage.app',
-  messagingSenderId: '585413624289',
-  oAuthClientId: '585413624289-2mcgqtf0noevn5bbebtm5vq04usi4u1o.apps.googleusercontent.com'
+  projectId: 'crono-web-2423c',
+  appId: '1:553726665445:web:27afbb2a89cb1313572a0c',
+  apiKey: 'AIzaSyCN9-JwQXTWkRqJ3wdoB4IZNESWpuq6uKE',
+  authDomain: 'crono-web-2423c.firebaseapp.com',
+  firestoreDatabaseId: '(default)',
+  storageBucket: 'crono-web-2423c.firebasestorage.app',
+  messagingSenderId: '553726665445',
+  measurementId: 'G-R2RWBK47DZ'
 };
 
 const rawConfig = firebaseOAuthConfig as Partial<CronoFirebaseConfig>;
@@ -109,7 +110,10 @@ try {
   }
 
   app = getApps().some((a) => a.name === '[DEFAULT]') ? getApp() : initializeApp(primaryFirebaseConfig);
-  db = getFirestore(app, primaryFirebaseConfig.firestoreDatabaseId);
+  db =
+    primaryFirebaseConfig.firestoreDatabaseId && primaryFirebaseConfig.firestoreDatabaseId !== '(default)'
+      ? getFirestore(app, primaryFirebaseConfig.firestoreDatabaseId)
+      : getFirestore(app);
   auth = getAuth(app);
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({
