@@ -238,6 +238,16 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
     : c0Shells[0];
   const [selectedC0Shell, setSelectedC0Shell] = useState<C0ShellItem>(initialC0Shell);
 
+  // Mantener la carcasa seleccionada sincronizada con el stock en vivo desde Firestore
+  useEffect(() => {
+    if (!c0Shells.length) return;
+    setSelectedC0Shell((prev) => {
+      const updated = c0Shells.find((s) => s.id === prev.id);
+      if (updated) return updated;
+      return c0Shells.find((s) => s.stockUnits > 0) || c0Shells[0];
+    });
+  }, [c0Shells]);
+
   const initialColorPreset = initialQuoteToEdit?.shellColorHex
     ? SHELL_COLOR_PRESETS.find((p) => p.hex.toLowerCase() === initialQuoteToEdit.shellColorHex.toLowerCase()) ||
       SHELL_COLOR_PRESETS[0]
@@ -918,11 +928,15 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                     {c0Shells.map((shell) => {
                       const isSelected = selectedC0Shell.id === shell.id;
+                      const isOutOfStock = shell.stockUnits <= 0;
+                      const isLowStock = shell.stockUnits > 0 && shell.stockUnits < 100;
                       return (
                         <button
                           key={shell.id}
                           type="button"
+                          disabled={isOutOfStock}
                           onClick={() => {
+                            if (isOutOfStock) return;
                             setSelectedC0Shell(shell);
                             setSelectedColorPreset({
                               id: shell.id,
@@ -933,10 +947,12 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
                               textColor: shell.textColor
                             });
                           }}
-                          className={`rounded-[var(--radius-control)] border text-left text-xs flex flex-col justify-between overflow-hidden cursor-pointer transition-all ${
-                            isSelected
-                              ? 'border-[var(--border-strong)] bg-[var(--bg-surface-alt)]'
-                              : 'border-[var(--border-color)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-alt)]'
+                          className={`rounded-[var(--radius-control)] border text-left text-xs flex flex-col justify-between overflow-hidden transition-all ${
+                            isOutOfStock
+                              ? 'opacity-60 cursor-not-allowed border-[var(--border-color)] bg-[var(--bg-surface)]'
+                              : isSelected
+                                ? 'cursor-pointer border-[var(--border-strong)] bg-[var(--bg-surface-alt)]'
+                                : 'cursor-pointer border-[var(--border-color)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-alt)]'
                           }`}
                         >
                           <div className="relative h-28 bg-[#151513] border-b border-[var(--border-color)] overflow-hidden">
@@ -945,7 +961,19 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
                               className="absolute top-2 right-2 w-4 h-4 rounded-full border-2 border-white shadow-xs"
                               style={{ backgroundColor: shell.bgHex }}
                             />
-                            {isSelected && (
+                            {isOutOfStock && (
+                              <div
+                                className="absolute bottom-2 left-2 px-2 py-0.5 rounded-[var(--radius-badge)] border font-mono font-bold text-[10px]"
+                                style={{
+                                  backgroundColor: 'var(--status-danger-bg)',
+                                  borderColor: 'var(--status-danger-border)',
+                                  color: 'var(--status-danger-text)'
+                                }}
+                              >
+                                Agotado
+                              </div>
+                            )}
+                            {isSelected && !isOutOfStock && (
                               <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded-[var(--radius-badge)] bg-[var(--bg-surface-invert)] text-[var(--text-invert)] border border-[var(--border-strong)] font-mono font-bold text-[10px]">
                                 Seleccionado
                               </div>
@@ -962,15 +990,52 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
                             <p className="text-[11px] text-[var(--text-secondary)] line-clamp-1">{shell.description}</p>
                             <div
                               className="text-[11px] font-mono tabular-nums font-bold pt-0.5"
-                              style={{ color: 'var(--status-ok-text)' }}
+                              style={{
+                                color: isOutOfStock
+                                  ? 'var(--status-danger-text)'
+                                  : isLowStock
+                                    ? 'var(--status-warn-text)'
+                                    : 'var(--status-ok-text)'
+                              }}
                             >
-                              Stock: {shell.stockUnits.toLocaleString('es-CL')} uds
+                              {isOutOfStock
+                                ? 'Agotado (0 uds)'
+                                : isLowStock
+                                  ? `Stock bajo: ${shell.stockUnits.toLocaleString('es-CL')} uds`
+                                  : `Stock: ${shell.stockUnits.toLocaleString('es-CL')} uds`}
                             </div>
                           </div>
                         </button>
                       );
                     })}
                   </div>
+
+                  {selectedC0Shell.stockUnits <= 0 && (
+                    <div
+                      className="mt-3 px-3 py-2 rounded-[var(--radius-control)] border text-xs font-medium"
+                      style={{
+                        backgroundColor: 'var(--status-danger-bg)',
+                        borderColor: 'var(--status-danger-border)',
+                        color: 'var(--status-danger-text)'
+                      }}
+                    >
+                      La carcasa &ldquo;{selectedC0Shell.name}&rdquo; está agotada en taller. Selecciona otro modelo con stock disponible.
+                    </div>
+                  )}
+
+                  {quantity > 0 && selectedC0Shell.stockUnits > 0 && quantity > selectedC0Shell.stockUnits && (
+                    <div
+                      className="mt-3 px-3 py-2 rounded-[var(--radius-control)] border text-xs font-medium"
+                      style={{
+                        backgroundColor: 'var(--status-warn-bg)',
+                        borderColor: 'var(--status-warn-border)',
+                        color: 'var(--status-warn-text)'
+                      }}
+                    >
+                      Tu cotización solicita {quantity.toLocaleString('es-CL')} unidades, pero solo quedan{' '}
+                      {selectedC0Shell.stockUnits.toLocaleString('es-CL')} uds de &ldquo;{selectedC0Shell.name}&rdquo; en stock.
+                    </div>
+                  )}
                 </div>
 
                 {/* Mecanismo de carcasa */}

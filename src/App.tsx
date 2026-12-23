@@ -1050,35 +1050,61 @@ export default function App() {
     }
   };
 
-  const handleUpdateC0ShellStock = async (shellId: string, newStock: number) => {
-    const safeStock = Math.max(0, Math.round(newStock));
-    const current = c0Shells.find((s) => s.id === shellId);
-    setC0Shells((prev) =>
-      prev.map((s) => (s.id === shellId ? { ...s, stockUnits: safeStock, inStock: safeStock > 0 } : s))
-    );
-    if (!current) return;
+  const handleSaveC0Shell = async (
+    shellId: string,
+    patch: { stockUnits?: number; imageUrl?: string }
+  ): Promise<boolean> => {
+    const prevShell = c0Shells.find((s) => s.id === shellId);
+    if (!prevShell) {
+      showToast('No se encontró la carcasa C-0 seleccionada.', 'error');
+      return false;
+    }
+
+    const nextStock =
+      patch.stockUnits !== undefined
+        ? Math.max(0, Math.round(Number(patch.stockUnits) || 0))
+        : Math.max(0, Math.round(Number(prevShell.stockUnits) || 0));
+
+    const nextImageUrl =
+      patch.imageUrl !== undefined ? patch.imageUrl.trim() : (prevShell.imageUrl || '');
+
+    if (nextImageUrl.length > 600) {
+      showToast('La URL de la foto no puede superar los 600 caracteres.', 'error');
+      return false;
+    }
+
+    const nextShell: C0ShellItem = {
+      ...prevShell,
+      stockUnits: nextStock,
+      inStock: nextStock > 0,
+      imageUrl: nextImageUrl
+    };
+
+    setC0Shells((prev) => prev.map((s) => (s.id === shellId ? nextShell : s)));
+
     try {
       await setDoc(doc(db, 'c0Shells', shellId), {
-        ...sanitizeC0ShellPayload({ ...current, stockUnits: safeStock, inStock: safeStock > 0 }),
+        ...sanitizeC0ShellPayload(nextShell),
         updatedAt: serverTimestamp()
       });
+      showToast(
+        `Cambios guardados: "${nextShell.name}" · ${nextShell.stockUnits.toLocaleString('es-CL')} uds en stock.`
+      );
+      return true;
     } catch (err) {
+      // Revertir estado local si Firestore rechaza el guardado
+      setC0Shells((prev) => prev.map((s) => (s.id === shellId ? prevShell : s)));
       handleFirestoreError(err, OperationType.WRITE, `c0Shells/${shellId}`);
+      return false;
     }
   };
 
+  const handleUpdateC0ShellStock = async (shellId: string, newStock: number) => {
+    await handleSaveC0Shell(shellId, { stockUnits: newStock });
+  };
+
   const handleUpdateC0ShellPhoto = async (shellId: string, newImageUrl: string) => {
-    const current = c0Shells.find((s) => s.id === shellId);
-    setC0Shells((prev) => prev.map((s) => (s.id === shellId ? { ...s, imageUrl: newImageUrl } : s)));
-    if (!current) return;
-    try {
-      await setDoc(doc(db, 'c0Shells', shellId), {
-        ...sanitizeC0ShellPayload({ ...current, imageUrl: newImageUrl }),
-        updatedAt: serverTimestamp()
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `c0Shells/${shellId}`);
-    }
+    await handleSaveC0Shell(shellId, { imageUrl: newImageUrl });
   };
 
   const handleAddC0Shell = async (newShell: C0ShellItem) => {
@@ -2006,6 +2032,7 @@ export default function App() {
             onUpdateReleaseStock={handleUpdateReleaseStock}
             onDeleteRelease={handleDeleteRelease}
             c0Shells={c0Shells}
+            onSaveC0Shell={handleSaveC0Shell}
             onUpdateC0ShellStock={handleUpdateC0ShellStock}
             onUpdateC0ShellPhoto={handleUpdateC0ShellPhoto}
             onAddC0Shell={handleAddC0Shell}

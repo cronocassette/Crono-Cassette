@@ -8,7 +8,8 @@ import {
   Camera,
   RotateCcw,
   Calculator,
-  Wallet
+  Wallet,
+  Loader2
 } from 'lucide-react';
 import {
   IndexedPricingMatrix,
@@ -39,6 +40,10 @@ interface AdminPricingManagerProps {
   onUpdateReleaseStock: (releaseId: string, newStock: number) => void | Promise<void>;
   onDeleteRelease: (releaseId: string) => void | Promise<void>;
   c0Shells?: C0ShellItem[];
+  onSaveC0Shell?: (
+    shellId: string,
+    patch: { stockUnits?: number; imageUrl?: string }
+  ) => Promise<boolean> | void;
   onUpdateC0ShellStock?: (shellId: string, newStock: number) => void | Promise<void>;
   onUpdateC0ShellPhoto?: (shellId: string, newImageUrl: string) => void | Promise<void>;
   onAddC0Shell?: (newShell: C0ShellItem) => void | Promise<void>;
@@ -61,6 +66,7 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
   onUpdateReleaseStock,
   onDeleteRelease,
   c0Shells = DEFAULT_C0_SHELLS,
+  onSaveC0Shell,
   onUpdateC0ShellStock,
   onUpdateC0ShellPhoto,
   onAddC0Shell,
@@ -127,6 +133,118 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
   const [newShellStock, setNewShellStock] = useState(2000);
   const [newShellUnitCostClp, setNewShellUnitCostClp] = useState(DEFAULT_INDEXED_PRICING.cassetteBaseClp);
   const [newShellDesc, setNewShellDesc] = useState('Carcasa C-0 de alta precisión importada para duplicación.');
+
+  const [shellDrafts, setShellDrafts] = useState<
+    Record<string, { stockUnits: string; imageUrl: string }>
+  >({});
+  const [savingShellId, setSavingShellId] = useState<string | null>(null);
+  const [isSavingAllShells, setIsSavingAllShells] = useState(false);
+  const [savedShellFlashId, setSavedShellFlashId] = useState<string | null>(null);
+
+  const getShellDraft = (shell: C0ShellItem) => {
+    const draft = shellDrafts[shell.id];
+    if (draft) return draft;
+    return {
+      stockUnits: String(shell.stockUnits),
+      imageUrl: shell.imageUrl || ''
+    };
+  };
+
+  const parseDraftStock = (raw: string) => {
+    if (raw.trim() === '') return 0;
+    const parsed = parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  };
+
+  const updateShellDraft = (
+    shell: C0ShellItem,
+    patch: Partial<{ stockUnits: string; imageUrl: string }>
+  ) => {
+    setShellDrafts((prev) => {
+      const current = prev[shell.id] || {
+        stockUnits: String(shell.stockUnits),
+        imageUrl: shell.imageUrl || ''
+      };
+      const next = { ...current, ...patch };
+      const unchanged =
+        parseDraftStock(next.stockUnits) === shell.stockUnits &&
+        next.stockUnits.trim() !== '' &&
+        next.imageUrl.trim() === (shell.imageUrl || '').trim();
+      if (unchanged) {
+        const copy = { ...prev };
+        delete copy[shell.id];
+        return copy;
+      }
+      return { ...prev, [shell.id]: next };
+    });
+  };
+
+  const isShellDirty = (shell: C0ShellItem) => {
+    const draft = shellDrafts[shell.id];
+    if (!draft) return false;
+    return (
+      parseDraftStock(draft.stockUnits) !== shell.stockUnits ||
+      draft.imageUrl.trim() !== (shell.imageUrl || '').trim()
+    );
+  };
+
+  const discardShellDraft = (shellId: string) => {
+    setShellDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[shellId];
+      return copy;
+    });
+  };
+
+  const saveSingleShell = async (shell: C0ShellItem): Promise<boolean> => {
+    const draft = getShellDraft(shell);
+    const nextStock = parseDraftStock(draft.stockUnits);
+    const nextImageUrl = draft.imageUrl.trim();
+    if (nextImageUrl.length > 600) return false;
+
+    setSavingShellId(shell.id);
+    try {
+      let ok = true;
+      if (onSaveC0Shell) {
+        const result = await onSaveC0Shell(shell.id, {
+          stockUnits: nextStock,
+          imageUrl: nextImageUrl
+        });
+        ok = result !== false;
+      } else {
+        if (onUpdateC0ShellStock && nextStock !== shell.stockUnits) {
+          await onUpdateC0ShellStock(shell.id, nextStock);
+        }
+        if (onUpdateC0ShellPhoto && nextImageUrl !== (shell.imageUrl || '').trim()) {
+          await onUpdateC0ShellPhoto(shell.id, nextImageUrl);
+        }
+      }
+      if (ok) {
+        discardShellDraft(shell.id);
+        setSavedShellFlashId(shell.id);
+        setTimeout(() => {
+          setSavedShellFlashId((cur) => (cur === shell.id ? null : cur));
+        }, 2500);
+      }
+      return ok;
+    } finally {
+      setSavingShellId((cur) => (cur === shell.id ? null : cur));
+    }
+  };
+
+  const dirtyShells = c0Shells.filter(isShellDirty);
+
+  const saveAllDirtyShells = async () => {
+    if (dirtyShells.length === 0 || isSavingAllShells) return;
+    setIsSavingAllShells(true);
+    try {
+      for (const shell of dirtyShells) {
+        await saveSingleShell(shell);
+      }
+    } finally {
+      setIsSavingAllShells(false);
+    }
+  };
 
   const [newTitle, setNewTitle] = useState('');
   const [newArtist, setNewArtist] = useState('');
@@ -1136,18 +1254,51 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
                 Inventario de Carcasas C-0 y Fotografías
               </h3>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Carga las fotografías oficiales de cada modelo C-0 y actualiza el stock físico disponible en Santiago.
+                Ajusta las unidades disponibles o la URL de foto y pulsa <strong>Guardar</strong> para actualizar el stock en todo el sitio.
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowNewShellForm(!showNewShellForm)}
-              className="editorial-btn editorial-btn-primary px-4 py-2 text-xs"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{showNewShellForm ? 'Cerrar formulario' : 'Agregar modelo C-0'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {dirtyShells.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSavingAllShells || savingShellId !== null}
+                    onClick={() => setShellDrafts({})}
+                    className="editorial-btn editorial-btn-ghost px-3 py-2 text-xs"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Descartar</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingAllShells || savingShellId !== null}
+                    onClick={saveAllDirtyShells}
+                    className="editorial-btn editorial-btn-accent px-4 py-2 text-xs"
+                  >
+                    {isSavingAllShells ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Save className="w-4 h-4" />
+                    )}
+                    <span>
+                      {isSavingAllShells
+                        ? 'Guardando...'
+                        : `Guardar cambios (${dirtyShells.length})`}
+                    </span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowNewShellForm(!showNewShellForm)}
+                className="editorial-btn editorial-btn-primary px-4 py-2 text-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{showNewShellForm ? 'Cerrar formulario' : 'Agregar modelo C-0'}</span>
+              </button>
+            </div>
           </div>
 
           {showNewShellForm && (
@@ -1263,82 +1414,215 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {c0Shells.map((shell) => (
-              <div
-                key={shell.id}
-                className="editorial-card-sm flex flex-col justify-between overflow-hidden group"
-              >
-                <div className="relative h-44 bg-[#151513] border-b border-[var(--border-color)] overflow-hidden flex items-center justify-center">
-                  <img
-                    src={shell.imageUrl}
-                    alt={shell.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                  />
-                  <div
-                    className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full border-2 border-white shadow-xs"
-                    style={{ backgroundColor: shell.bgHex }}
-                  />
-                </div>
+            {c0Shells.map((shell) => {
+              const draft = getShellDraft(shell);
+              const dirty = isShellDirty(shell);
+              const isSavingThis = savingShellId === shell.id;
+              const isFlashed = savedShellFlashId === shell.id;
+              const draftStockValue = parseDraftStock(draft.stockUnits);
+              const isUrlTooLong = draft.imageUrl.trim().length > 600;
+              const statusStyle =
+                draftStockValue <= 0
+                  ? {
+                      label: 'Agotado',
+                      bg: 'var(--status-danger-bg)',
+                      border: 'var(--status-danger-border)',
+                      text: 'var(--status-danger-text)'
+                    }
+                  : draftStockValue < 100
+                    ? {
+                        label: 'Stock bajo',
+                        bg: 'var(--status-warn-bg)',
+                        border: 'var(--status-warn-border)',
+                        text: 'var(--status-warn-text)'
+                      }
+                    : {
+                        label: 'Disponible',
+                        bg: 'var(--status-ok-bg)',
+                        border: 'var(--status-ok-border)',
+                        text: 'var(--status-ok-text)'
+                      };
 
-                <div className="p-4 space-y-3 text-xs flex-1 flex flex-col justify-between">
-                  <div>
-                    <div className="text-[11px] font-mono text-[var(--text-muted)]">
-                      {shell.sku} · {shell.finishLabel}
+              return (
+                <div
+                  key={shell.id}
+                  className={`editorial-card-sm flex flex-col justify-between overflow-hidden group transition-colors ${
+                    dirty ? 'border-[var(--border-strong)] ring-2 ring-[var(--accent-primary)]/40' : ''
+                  }`}
+                >
+                  <div className="relative h-44 bg-[#151513] border-b border-[var(--border-color)] overflow-hidden flex items-center justify-center">
+                    <img
+                      src={draft.imageUrl.trim() || shell.imageUrl}
+                      alt={shell.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                    />
+                    <div
+                      className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-[var(--radius-badge)] border text-[10px] font-mono font-bold"
+                      style={{
+                        backgroundColor: statusStyle.bg,
+                        borderColor: statusStyle.border,
+                        color: statusStyle.text
+                      }}
+                    >
+                      {statusStyle.label}
                     </div>
-                    <h4 className="font-display font-bold text-sm text-[var(--text-primary)] mt-0.5">
-                      {shell.name}
-                    </h4>
-                    <p className="text-xs text-[var(--text-secondary)] mt-1 line-clamp-2">
-                      {shell.description}
-                    </p>
+                    <div
+                      className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full border-2 border-white shadow-xs"
+                      style={{ backgroundColor: shell.bgHex }}
+                    />
                   </div>
 
-                  <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-[var(--text-secondary)] font-medium">Unidades disponibles</span>
-                      <div className="flex items-center gap-1">
+                  <div className="p-4 space-y-3 text-xs flex-1 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-mono text-[var(--text-muted)] truncate">
+                          {shell.sku} · {shell.finishLabel}
+                        </span>
+                        {dirty && (
+                          <span
+                            className="text-[10px] font-mono font-bold shrink-0"
+                            style={{ color: 'var(--status-warn-text)' }}
+                          >
+                            Sin guardar
+                          </span>
+                        )}
+                      </div>
+                      <h4 className="font-display font-bold text-sm text-[var(--text-primary)] mt-0.5">
+                        {shell.name}
+                      </h4>
+                      <p className="text-xs text-[var(--text-secondary)] mt-1 line-clamp-2">
+                        {shell.description}
+                      </p>
+                    </div>
+
+                    <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-[var(--text-secondary)] font-medium">
+                          Unidades disponibles
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isSavingThis || isSavingAllShells}
+                            onClick={() =>
+                              updateShellDraft(shell, {
+                                stockUnits: String(Math.max(0, draftStockValue - 50))
+                              })
+                            }
+                            title="Restar 50 unidades"
+                            className="editorial-btn editorial-btn-ghost px-1.5 h-7 text-[11px] font-mono font-bold"
+                          >
+                            -50
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            step={1}
+                            aria-label={`Stock de ${shell.name}`}
+                            disabled={isSavingThis || isSavingAllShells}
+                            value={draft.stockUnits}
+                            onChange={(e) =>
+                              updateShellDraft(shell, {
+                                stockUnits: e.target.value
+                              })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && dirty && !isUrlTooLong) {
+                                e.preventDefault();
+                                void saveSingleShell(shell);
+                              }
+                            }}
+                            className="editorial-input w-20 py-1 text-center font-mono tabular-nums font-bold text-xs"
+                          />
+                          <button
+                            type="button"
+                            disabled={isSavingThis || isSavingAllShells}
+                            onClick={() =>
+                              updateShellDraft(shell, {
+                                stockUnits: String(draftStockValue + 50)
+                              })
+                            }
+                            title="Sumar 50 unidades"
+                            className="editorial-btn editorial-btn-ghost px-1.5 h-7 text-[11px] font-mono font-bold"
+                          >
+                            +50
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <Camera className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                          <input
+                            type="text"
+                            disabled={isSavingThis || isSavingAllShells}
+                            value={draft.imageUrl}
+                            onChange={(e) =>
+                              updateShellDraft(shell, { imageUrl: e.target.value })
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && dirty && !isUrlTooLong) {
+                                e.preventDefault();
+                                void saveSingleShell(shell);
+                              }
+                            }}
+                            placeholder="URL foto..."
+                            className="editorial-input flex-1 px-2 py-1 font-mono text-[10px] text-[var(--text-secondary)]"
+                          />
+                        </div>
+                        {isUrlTooLong && (
+                          <p
+                            className="text-[10px] font-medium"
+                            style={{ color: 'var(--status-danger-text)' }}
+                          >
+                            La URL supera el máximo de 600 caracteres.
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        {dirty && (
+                          <button
+                            type="button"
+                            disabled={isSavingThis || isSavingAllShells}
+                            onClick={() => discardShellDraft(shell.id)}
+                            className="editorial-btn editorial-btn-ghost px-2.5 py-1.5 text-[11px]"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Descartar</span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() =>
-                            onUpdateC0ShellStock && onUpdateC0ShellStock(shell.id, Math.max(0, shell.stockUnits - 250))
-                          }
-                          className="editorial-btn editorial-btn-ghost w-7 h-7 text-xs"
+                          disabled={!dirty || isSavingThis || isSavingAllShells || isUrlTooLong}
+                          onClick={() => void saveSingleShell(shell)}
+                          className={`editorial-btn px-3 py-1.5 text-[11px] flex-1 justify-center ${
+                            dirty ? 'editorial-btn-primary' : 'editorial-btn-ghost'
+                          }`}
                         >
-                          -
-                        </button>
-                        <input
-                          type="number"
-                          value={shell.stockUnits}
-                          onChange={(e) =>
-                            onUpdateC0ShellStock &&
-                            onUpdateC0ShellStock(shell.id, Math.max(0, parseInt(e.target.value) || 0))
-                          }
-                          className="editorial-input w-16 py-1 text-center font-mono tabular-nums font-bold text-xs"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => onUpdateC0ShellStock && onUpdateC0ShellStock(shell.id, shell.stockUnits + 250)}
-                          className="editorial-btn editorial-btn-ghost w-7 h-7 text-xs"
-                        >
-                          +
+                          {isSavingThis ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Guardando...</span>
+                            </>
+                          ) : isFlashed && !dirty ? (
+                            <>
+                              <CheckCircle className="w-3.5 h-3.5" style={{ color: 'var(--status-ok-text)' }} />
+                              <span>Guardado</span>
+                            </>
+                          ) : (
+                            <>
+                              <Save className="w-3.5 h-3.5" />
+                              <span>{dirty ? 'Guardar cambios' : 'Sin cambios'}</span>
+                            </>
+                          )}
                         </button>
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-2">
-                      <Camera className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                      <input
-                        type="text"
-                        value={shell.imageUrl}
-                        onChange={(e) => onUpdateC0ShellPhoto && onUpdateC0ShellPhoto(shell.id, e.target.value)}
-                        placeholder="URL foto..."
-                        className="editorial-input flex-1 px-2 py-1 font-mono text-[10px] text-[var(--text-secondary)]"
-                      />
-                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
