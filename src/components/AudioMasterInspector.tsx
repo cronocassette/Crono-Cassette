@@ -10,16 +10,16 @@ import {
   Link2
 } from 'lucide-react';
 import { AudioInspectionData, UploadedAssetFile } from '../types';
-import { clearDriveAccessToken, ensureDriveAccessToken, getDriveAccessToken } from '../firebase';
+import { auth, signInWithGoogle } from '../firebase';
 import {
   AUDIO_INPUT_ACCEPT,
   buildExternalCloudAsset,
   formatFileSize,
   getAssetDownloadHref,
   getAssetViewHref,
-  uploadFileToGoogleDrive,
   validateProjectFile
 } from '../lib/googleDriveStorage';
+import { MAX_FIREBASE_FILE_BYTES, uploadFileToFirebaseStorage } from '../lib/firebaseAssetStorage';
 
 interface AudioMasterInspectorProps {
   onAudioAnalyzed: (side: 'A' | 'B', data: AudioInspectionData, uploadedAsset?: UploadedAssetFile) => void;
@@ -52,7 +52,7 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
   const [pendingAudioB, setPendingAudioB] = useState<{ file: File; inspection: AudioInspectionData } | null>(null);
   const [errorA, setErrorA] = useState<string | null>(null);
   const [errorB, setErrorB] = useState<string | null>(null);
-  const [driveConnected, setDriveConnected] = useState<boolean>(() => Boolean(getDriveAccessToken()));
+  const [isSignedIn, setIsSignedIn] = useState<boolean>(() => Boolean(auth.currentUser));
   const [showLinkA, setShowLinkA] = useState(false);
   const [showLinkB, setShowLinkB] = useState(false);
   const [linkUrlA, setLinkUrlA] = useState('');
@@ -61,22 +61,22 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
   const fileInputRefA = useRef<HTMLInputElement>(null);
   const fileInputRefB = useRef<HTMLInputElement>(null);
 
-  const handleConnectDrive = async () => {
+  const handleSignInForUploads = async () => {
     try {
-      await ensureDriveAccessToken();
-      setDriveConnected(true);
-      onNotify?.('Google Drive conectado (15 GB gratis disponibles para tus masters).');
+      await signInWithGoogle();
+      setIsSignedIn(true);
+      onNotify?.('Sesión iniciada. Ya puedes subir tus masters directo a la nube.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'No se pudo conectar Google Drive.';
+      const msg = err instanceof Error ? err.message : 'No se pudo iniciar sesión.';
       onNotify?.(msg, true);
     }
   };
 
-  const uploadAudioToDrive = async (
+  const uploadAudioToCloud = async (
     side: 'A' | 'B',
     file: File,
     inspection: AudioInspectionData,
-    token: string
+    ownerUid: string
   ) => {
     const setUploading = side === 'A' ? setIsUploadingA : setIsUploadingB;
     const setProgress = side === 'A' ? setUploadProgressA : setUploadProgressB;
@@ -89,9 +89,9 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
     setError(null);
 
     try {
-      const uploaded = await uploadFileToGoogleDrive({
+      const uploaded = await uploadFileToFirebaseStorage({
         file,
-        accessToken: token,
+        ownerUid,
         slotPrefix: `Master-Lado${side}`,
         catalogNumber,
         quoteSerial,
@@ -100,21 +100,14 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
         onProgress: (pct) => setProgress(pct)
       });
       setPending(null);
-      setDriveConnected(true);
+      setIsSignedIn(true);
       onAudioAnalyzed(side, inspection, uploaded);
-      onNotify?.(`Master Lado ${side} ("${file.name}") guardado en Google Drive.`);
+      onNotify?.(`Master Lado ${side} ("${file.name}") guardado de forma segura en la nube.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg === 'DRIVE_AUTH_EXPIRED') {
-        clearDriveAccessToken();
-        setDriveConnected(false);
-        setPending({ file, inspection });
-        setError('La sesión de Google Drive expiró. Haz clic en "Conectar Drive y subir" para completar la carga.');
-      } else {
-        setPending({ file, inspection });
-        setError(msg);
-        onNotify?.(msg, true);
-      }
+      setPending({ file, inspection });
+      setError(msg);
+      onNotify?.(msg, true);
     } finally {
       setUploading(false);
       setProgress(0);
@@ -191,27 +184,20 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
     // Registrar análisis técnico de inmediato en el cotizador
     onAudioAnalyzed(side, inspection);
 
-    // Subir archivo real a Google Drive si ya existe sesión/token, o solicitar permiso
-    const cachedToken = getDriveAccessToken();
-    if (cachedToken) {
-      await uploadAudioToDrive(side, file, inspection, cachedToken);
+    // Subir archivo real a Firebase Storage si hay sesión activa, o pedir iniciar sesión
+    if (file.size > MAX_FIREBASE_FILE_BYTES) {
+      setError('El archivo supera 1 GB. Súbelo a WeTransfer o Drive y pega el enlace HTTPS abajo.');
       return;
     }
 
-    try {
-      const token = await ensureDriveAccessToken();
-      await uploadAudioToDrive(side, file, inspection, token);
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      setPending({ file, inspection });
-      if (code === 'auth/popup-blocked') {
-        setError('Autoriza Google Drive haciendo clic en "Conectar Drive y subir" abajo para respaldar el audio.');
-      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setError('Falta autorizar Google Drive para respaldar el archivo en la nube.');
-      } else {
-        setError(err instanceof Error ? err.message : 'Falta autorizar Google Drive para subir el master.');
-      }
+    const uid = auth.currentUser?.uid;
+    if (uid) {
+      await uploadAudioToCloud(side, file, inspection, uid);
+      return;
     }
+
+    setPending({ file, inspection });
+    setError('Inicia sesión para respaldar el audio directo en la nube (o pega un enlace HTTPS externo).');
   };
 
   const handleRetryPendingAudio = async (side: 'A' | 'B') => {
@@ -220,10 +206,11 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
     if (!pending) return;
 
     try {
-      const token = await ensureDriveAccessToken();
-      await uploadAudioToDrive(side, pending.file, pending.inspection, token);
+      const uid = auth.currentUser?.uid || (await signInWithGoogle()).uid;
+      setIsSignedIn(true);
+      await uploadAudioToCloud(side, pending.file, pending.inspection, uid);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo autorizar Google Drive.');
+      setError(err instanceof Error ? err.message : 'No se pudo iniciar sesión.');
     }
   };
 
@@ -358,7 +345,7 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
             <div className="flex items-center justify-between text-[11px] font-mono">
               <span className="flex items-center gap-1.5">
                 <Cloud className="w-3.5 h-3.5 animate-pulse" />
-                Subiendo Master Lado {side} a Google Drive...
+                Subiendo Master Lado {side} a la nube segura...
               </span>
               <span className="font-bold tabular-nums">{progress}%</span>
             </div>
@@ -389,7 +376,7 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
               className="editorial-btn editorial-btn-primary w-full py-1.5 text-[11px]"
             >
               <Cloud className="w-3.5 h-3.5" />
-              <span>Conectar Google Drive y subir ahora</span>
+              <span>{auth.currentUser ? 'Reintentar subida ahora' : 'Iniciar sesión y subir ahora'}</span>
             </button>
           </div>
         )}
@@ -421,7 +408,7 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
                 {isAnalyzing ? 'Decodificando audio...' : `Subir audio Lado ${side} (WAV/FLAC/MP3)`}
               </p>
               <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                Extrae frecuencia, bits y guarda el archivo en Google Drive
+                Extrae frecuencia, bits y guarda el archivo en la nube segura de Crono
               </p>
             </button>
             <button
@@ -430,7 +417,7 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
               className="text-[11px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 flex items-center gap-1 cursor-pointer"
             >
               <Link2 className="w-3 h-3" />
-              <span>O pegar enlace externo (Google Drive / Dropbox)</span>
+              <span>O pegar enlace externo (Drive / Dropbox / WeTransfer)</span>
             </button>
           </div>
         ) : (
@@ -487,7 +474,7 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
                     className="inline-flex items-center gap-1 text-[var(--text-secondary)] underline underline-offset-2 hover:text-[var(--text-primary)]"
                   >
                     <ExternalLink className="w-3 h-3" />
-                    <span>Abrir en Drive</span>
+                    <span>{asset?.storageProvider === 'GOOGLE_DRIVE' ? 'Abrir en Drive' : 'Abrir archivo'}</span>
                   </a>
                 )}
               </div>
@@ -549,21 +536,21 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
             <span>Inspección Web Audio &amp; Respaldo en la Nube</span>
           </h3>
           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-            Analiza duración en tu navegador y guarda los masters (WAV, FLAC, MP3) en Google Drive (15 GB gratis).
+            Analiza duración en tu navegador y guarda los masters (WAV, FLAC, MP3) directo en la nube segura de Crono Cassette (o pega enlace HTTPS externo).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleConnectDrive()}
-            className={`editorial-btn px-3 py-1.5 text-xs ${
-              driveConnected ? 'editorial-btn-ghost' : 'editorial-btn-ink'
-            }`}
-          >
-            <Cloud className="w-3.5 h-3.5" />
-            <span>{driveConnected ? 'Google Drive conectado ✓' : 'Conectar Google Drive'}</span>
-          </button>
+          {!isSignedIn && !auth.currentUser && (
+            <button
+              type="button"
+              onClick={() => void handleSignInForUploads()}
+              className="editorial-btn editorial-btn-ink px-3 py-1.5 text-xs"
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              <span>Iniciar sesión para subir</span>
+            </button>
+          )}
 
           <button
             type="button"

@@ -49,7 +49,6 @@ import {
 import { ShareQuotePdfModal } from './ShareQuotePdfModal';
 import { buildQuotePdfDocumentData } from '../lib/quotePdf';
 import { CloudFileSlotCard } from './CloudFileSlotCard';
-import { ensureDriveAccessToken, getDriveAccessToken } from '../firebase';
 import { formatRutChileno, validateRutChileno } from '../services/transbankWebpay';
 
 /**
@@ -508,15 +507,6 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
   const showNotification = (msg: string) => {
     setNotificationMsg(msg);
     setTimeout(() => setNotificationMsg(null), 3500);
-  };
-
-  const handleConnectDriveStep10 = async () => {
-    try {
-      await ensureDriveAccessToken();
-      showNotification('Google Drive conectado (15 GB gratis disponibles para tus archivos).');
-    } catch (err) {
-      showNotification(err instanceof Error ? err.message : 'No se pudo conectar Google Drive.');
-    }
   };
 
   const handleSaveToProfile = () => {
@@ -1799,24 +1789,20 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
                       </h3>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => void handleConnectDriveStep10()}
-                      className={`editorial-btn px-3 py-1.5 text-xs ${
-                        getDriveAccessToken() ? 'editorial-btn-ghost' : 'editorial-btn-ink'
-                      }`}
-                    >
-                      <Cloud className="w-3.5 h-3.5" />
-                      <span>
-                        {getDriveAccessToken()
-                          ? 'Google Drive conectado ✓'
-                          : 'Conectar Google Drive (15 GB gratis)'}
-                      </span>
-                    </button>
+                    {!currentUser && (
+                      <button
+                        type="button"
+                        onClick={onOpenAuthModal}
+                        className="editorial-btn editorial-btn-ink px-3 py-1.5 text-xs"
+                      >
+                        <Cloud className="w-3.5 h-3.5" />
+                        <span>Iniciar sesión para subir</span>
+                      </button>
+                    )}
                   </div>
 
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                    Formatos aceptados: <span className="font-mono font-bold text-[var(--text-primary)]">PSD, AI, PDF, EPS, SVG, PNG o TIFF</span>. Tus archivos se guardan directamente en tu Google Drive y quedan disponibles para descarga del taller en el ERP.
+                    Formatos aceptados: <span className="font-mono font-bold text-[var(--text-primary)]">PSD, AI, PDF, EPS, SVG, PNG o TIFF</span>. Tus archivos se guardan de forma privada y segura en Crono Cassette (o puedes pegar un enlace HTTPS externo de Drive, Dropbox o WeTransfer).
                   </p>
                   <div
                     className="flex items-center gap-2 text-xs font-semibold px-2.5 py-1.5 rounded-[var(--radius-control)] border"

@@ -13,7 +13,7 @@ import {
   Cloud
 } from 'lucide-react';
 import { CassetteOrder, ProjectAssetPackage, UploadedAssetFile } from '../types';
-import { clearDriveAccessToken, ensureDriveAccessToken, getDriveAccessToken } from '../firebase';
+import { auth } from '../firebase';
 import {
   ARTWORK_INPUT_ACCEPT,
   AUDIO_INPUT_ACCEPT,
@@ -21,9 +21,9 @@ import {
   formatFileSize,
   getAssetDownloadHref,
   getAssetViewHref,
-  uploadFileToGoogleDrive,
   validateProjectFile
 } from '../lib/googleDriveStorage';
+import { MAX_FIREBASE_FILE_BYTES, uploadFileToFirebaseStorage } from '../lib/firebaseAssetStorage';
 
 interface AdminPreflightQCModalProps {
   order: CassetteOrder;
@@ -69,12 +69,17 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
     setDetectedIssues((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const runAdminUploadToDrive = async (
+  const runAdminUploadToStorage = async (
     assetKey: keyof ProjectAssetPackage,
     slotPrefix: string,
-    file: File,
-    token: string
+    file: File
   ) => {
+    const ownerUid = order.userId || auth.currentUser?.uid || '';
+    if (!ownerUid) {
+      setUploadError('Inicia sesión como administrador para subir archivos corregidos.');
+      return;
+    }
+
     setUploadingSlot(String(assetKey));
     setUploadProgress(5);
     setUploadError(null);
@@ -82,9 +87,9 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
     try {
       const existingAsset = assets[assetKey];
       const nextVersion = (existingAsset?.version || 1) + 1;
-      const uploaded = await uploadFileToGoogleDrive({
+      const uploaded = await uploadFileToFirebaseStorage({
         file,
-        accessToken: token,
+        ownerUid,
         slotPrefix: `${slotPrefix}-TALLER`,
         catalogNumber: order.catalogNumber,
         quoteSerial: order.quoteSerial || order.orderNumber,
@@ -101,14 +106,8 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
       setPendingAdminUpload(null);
       onReplaceFileByAdmin(order.id, String(assetKey), enriched);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg === 'DRIVE_AUTH_EXPIRED') {
-        clearDriveAccessToken();
-        setPendingAdminUpload({ assetKey, slotPrefix, file });
-        setUploadError('Sesión de Google Drive expirada. Presiona "Conectar Drive y subir" para completar.');
-      } else {
-        setUploadError(msg);
-      }
+      setPendingAdminUpload({ assetKey, slotPrefix, file });
+      setUploadError(err instanceof Error ? err.message : 'No se pudo subir la corrección.');
     } finally {
       setUploadingSlot(null);
       setUploadProgress(0);
@@ -126,41 +125,22 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
       setUploadError(check.error || 'Archivo inválido.');
       return;
     }
-
-    setUploadError(null);
-    const cachedToken = getDriveAccessToken();
-    if (cachedToken) {
-      await runAdminUploadToDrive(assetKey, slotPrefix, file, cachedToken);
+    if (file.size > MAX_FIREBASE_FILE_BYTES) {
+      setUploadError('El archivo supera el límite de 1 GB.');
       return;
     }
 
-    try {
-      const token = await ensureDriveAccessToken();
-      await runAdminUploadToDrive(assetKey, slotPrefix, file, token);
-    } catch (err) {
-      setPendingAdminUpload({ assetKey, slotPrefix, file });
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-blocked') {
-        setUploadError('Tu navegador bloqueó la ventana de Google. Haz clic en "Conectar Drive y subir".');
-      } else {
-        setUploadError(err instanceof Error ? err.message : 'Conecta Google Drive para subir la corrección.');
-      }
-    }
+    setUploadError(null);
+    await runAdminUploadToStorage(assetKey, slotPrefix, file);
   };
 
   const handleRetryPendingAdminUpload = async () => {
     if (!pendingAdminUpload) return;
-    try {
-      const token = await ensureDriveAccessToken();
-      await runAdminUploadToDrive(
-        pendingAdminUpload.assetKey,
-        pendingAdminUpload.slotPrefix,
-        pendingAdminUpload.file,
-        token
-      );
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'No se pudo autorizar Google Drive.');
-    }
+    await runAdminUploadToStorage(
+      pendingAdminUpload.assetKey,
+      pendingAdminUpload.slotPrefix,
+      pendingAdminUpload.file
+    );
   };
 
   const artworkSlots: Array<{
@@ -246,7 +226,7 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
             className="editorial-btn editorial-btn-ghost px-2.5 py-1 text-[11px]"
           >
             <ExternalLink className="w-3 h-3" />
-            <span>Abrir en Drive</span>
+            <span>{asset.storageProvider === 'GOOGLE_DRIVE' ? 'Abrir en Drive' : 'Abrir archivo'}</span>
           </a>
         )}
       </div>
@@ -326,7 +306,7 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
                   className="editorial-btn editorial-btn-primary px-3 py-1 text-[11px] shrink-0"
                 >
                   <Cloud className="w-3.5 h-3.5" />
-                  <span>Conectar Drive y subir</span>
+                  <span>Reintentar subida</span>
                 </button>
               )}
             </div>
@@ -418,7 +398,7 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
                     {isUploadingThis ? (
                       <div className="space-y-1">
                         <div className="flex justify-between text-[10px] font-mono">
-                          <span>Subiendo corrección a Drive...</span>
+                          <span>Subiendo corrección a la nube...</span>
                           <span>{uploadProgress}%</span>
                         </div>
                         <div className="w-full h-1.5 bg-[var(--bg-surface-alt)] border border-[var(--border-color)] rounded-[var(--radius-badge)] overflow-hidden">

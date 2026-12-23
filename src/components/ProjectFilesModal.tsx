@@ -1,8 +1,7 @@
 import React from 'react';
-import { X, Cloud, ShieldCheck } from 'lucide-react';
+import { X, ShieldCheck } from 'lucide-react';
 import { ProjectAssetPackage, UploadedAssetFile } from '../types';
 import { CloudFileSlotCard } from './CloudFileSlotCard';
-import { ensureDriveAccessToken, getDriveAccessToken } from '../firebase';
 
 interface ProjectFilesModalProps {
   isOpen: boolean;
@@ -11,6 +10,7 @@ interface ProjectFilesModalProps {
   subtitle: string;
   catalogNumber?: string;
   quoteSerial?: string;
+  ownerUid?: string;
   assets: ProjectAssetPackage;
   onUpdateAsset: (assetKey: keyof ProjectAssetPackage, file: UploadedAssetFile) => Promise<void> | void;
   onNotify?: (msg: string) => void;
@@ -23,20 +23,12 @@ export const ProjectFilesModal: React.FC<ProjectFilesModalProps> = ({
   subtitle,
   catalogNumber,
   quoteSerial,
+  ownerUid,
   assets,
   onUpdateAsset,
   onNotify
 }) => {
   if (!isOpen) return null;
-
-  const handleConnectDrive = async () => {
-    try {
-      await ensureDriveAccessToken();
-      onNotify?.('Google Drive conectado (15 GB gratis disponibles).');
-    } catch (err) {
-      onNotify?.(err instanceof Error ? err.message : 'No se pudo conectar Google Drive.');
-    }
-  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs overflow-y-auto">
@@ -49,7 +41,7 @@ export const ProjectFilesModal: React.FC<ProjectFilesModalProps> = ({
         <div className="px-6 py-4 bg-[var(--bg-surface-alt)] border-b border-[var(--border-color)] flex items-center justify-between gap-4">
           <div className="min-w-0">
             <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-secondary)] block">
-              Repositorio en la Nube · Google Drive
+              Repositorio Seguro · Crono Cassette
             </span>
             <h2 id="project-files-modal-title" className="font-display font-bold text-base text-[var(--text-primary)] truncate">
               {title}
@@ -67,24 +59,11 @@ export const ProjectFilesModal: React.FC<ProjectFilesModalProps> = ({
         </div>
 
         <div className="p-6 space-y-5 text-xs max-h-[75vh] overflow-y-auto">
-          <div className="editorial-panel-firm p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-              <ShieldCheck className="w-4 h-4 shrink-0 text-[var(--status-ok-border)]" />
-              <span>
-                Sube tus gráficas y masters de audio a Google Drive (15 GB gratis) para que el taller pueda descargarlos en el ERP.
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void handleConnectDrive()}
-              className={`editorial-btn px-3 py-1.5 text-xs shrink-0 ${
-                getDriveAccessToken() ? 'editorial-btn-ghost' : 'editorial-btn-ink'
-              }`}
-            >
-              <Cloud className="w-3.5 h-3.5" />
-              <span>{getDriveAccessToken() ? 'Google Drive conectado ✓' : 'Conectar Google Drive'}</span>
-            </button>
+          <div className="editorial-panel-firm p-3.5 flex items-center gap-2.5 text-[var(--text-secondary)]">
+            <ShieldCheck className="w-4 h-4 shrink-0 text-[var(--status-ok-border)]" />
+            <span>
+              Tus gráficas y masters de audio se guardan de forma privada y segura en Crono Cassette (o puedes pegar un enlace HTTPS de Drive, Dropbox o WeTransfer). Solo tú y el taller pueden descargarlos.
+            </span>
           </div>
 
           <div className="space-y-3">
@@ -100,6 +79,7 @@ export const ProjectFilesModal: React.FC<ProjectFilesModalProps> = ({
                 asset={assets.jCardFrontCover || assets.jCardArtwork}
                 catalogNumber={catalogNumber}
                 quoteSerial={quoteSerial}
+                ownerUid={ownerUid}
                 buttonLabel="Subir J-Card Tiro"
                 replaceLabel="Reemplazar J-Card"
                 onUploaded={(file) => void onUpdateAsset('jCardFrontCover', file)}
@@ -114,6 +94,7 @@ export const ProjectFilesModal: React.FC<ProjectFilesModalProps> = ({
                 asset={assets.jCardInsideCover}
                 catalogNumber={catalogNumber}
                 quoteSerial={quoteSerial}
+                ownerUid={ownerUid}
                 buttonLabel="Subir retiro opcional"
                 replaceLabel="Reemplazar retiro"
                 onUploaded={(file) => void onUpdateAsset('jCardInsideCover', file)}
@@ -128,6 +109,7 @@ export const ProjectFilesModal: React.FC<ProjectFilesModalProps> = ({
                 asset={assets.shellPrintSideA}
                 catalogNumber={catalogNumber}
                 quoteSerial={quoteSerial}
+                ownerUid={ownerUid}
                 buttonLabel="Subir arte Lado A"
                 replaceLabel="Reemplazar Lado A"
                 onUploaded={(file) => void onUpdateAsset('shellPrintSideA', file)}
@@ -142,6 +124,7 @@ export const ProjectFilesModal: React.FC<ProjectFilesModalProps> = ({
                 asset={assets.shellPrintSideB}
                 catalogNumber={catalogNumber}
                 quoteSerial={quoteSerial}
+                ownerUid={ownerUid}
                 buttonLabel="Subir arte Lado B"
                 replaceLabel="Reemplazar Lado B"
                 onUploaded={(file) => void onUpdateAsset('shellPrintSideB', file)}
@@ -163,6 +146,7 @@ export const ProjectFilesModal: React.FC<ProjectFilesModalProps> = ({
                 asset={assets.audioMasterSideA || assets.audioSideA}
                 catalogNumber={catalogNumber}
                 quoteSerial={quoteSerial}
+                ownerUid={ownerUid}
                 buttonLabel="Subir Master Lado A"
                 replaceLabel="Reemplazar Master A"
                 onUploaded={(file) => void onUpdateAsset('audioMasterSideA', file)}
@@ -177,6 +161,7 @@ export const ProjectFilesModal: React.FC<ProjectFilesModalProps> = ({
                 asset={assets.audioMasterSideB || assets.audioSideB}
                 catalogNumber={catalogNumber}
                 quoteSerial={quoteSerial}
+                ownerUid={ownerUid}
                 buttonLabel="Subir Master Lado B"
                 replaceLabel="Reemplazar Master B"
                 onUploaded={(file) => void onUpdateAsset('audioMasterSideB', file)}

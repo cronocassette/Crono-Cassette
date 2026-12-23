@@ -730,6 +730,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           }
           catalogNumber={activeFilesQuote?.catalogNumber || activeFilesOrder?.catalogNumber}
           quoteSerial={activeFilesQuote?.quoteSerial || activeFilesOrder?.quoteSerial || activeFilesOrder?.orderNumber}
+          ownerUid={activeFilesQuote?.userId || activeFilesOrder?.userId}
           assets={activeFilesQuote?.assets || activeFilesOrder?.assets || {}}
           onUpdateAsset={async (assetKey, file) => {
             if (activeFilesQuote && onUpdateQuoteAsset) {

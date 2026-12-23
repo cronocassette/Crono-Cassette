@@ -9,7 +9,7 @@ import {
   Cloud
 } from 'lucide-react';
 import { UploadedAssetFile } from '../types';
-import { clearDriveAccessToken, ensureDriveAccessToken, getDriveAccessToken } from '../firebase';
+import { auth, signInWithGoogle } from '../firebase';
 import {
   ARTWORK_INPUT_ACCEPT,
   AUDIO_INPUT_ACCEPT,
@@ -18,9 +18,9 @@ import {
   formatFileSize,
   getAssetDownloadHref,
   getAssetViewHref,
-  uploadFileToGoogleDrive,
   validateProjectFile
 } from '../lib/googleDriveStorage';
+import { MAX_FIREBASE_FILE_BYTES, uploadFileToFirebaseStorage } from '../lib/firebaseAssetStorage';
 
 interface CloudFileSlotCardProps {
   slotPrefix: string;
@@ -30,6 +30,7 @@ interface CloudFileSlotCardProps {
   asset?: UploadedAssetFile;
   catalogNumber?: string;
   quoteSerial?: string;
+  ownerUid?: string;
   buttonLabel: string;
   replaceLabel: string;
   uploadedBy?: 'CLIENT' | 'OPERATOR';
@@ -45,6 +46,7 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
   asset,
   catalogNumber,
   quoteSerial,
+  ownerUid,
   buttonLabel,
   replaceLabel,
   uploadedBy = 'CLIENT',
@@ -63,15 +65,17 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
   const viewHref = getAssetViewHref(asset);
   const hasCloudUrl = Boolean(downloadHref || viewHref);
 
-  const performUpload = async (file: File, token: string) => {
+  const resolveUploadOwnerUid = () => ownerUid || auth.currentUser?.uid || '';
+
+  const performUpload = async (file: File, targetUid: string) => {
     setIsUploading(true);
     setProgressPct(4);
     setErrorMsg(null);
     try {
       const nextVersion = asset?.version ? asset.version + 1 : 1;
-      const uploaded = await uploadFileToGoogleDrive({
+      const uploaded = await uploadFileToFirebaseStorage({
         file,
-        accessToken: token,
+        ownerUid: targetUid,
         slotPrefix,
         catalogNumber,
         quoteSerial,
@@ -81,17 +85,11 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
       });
       setPendingFile(null);
       onUploaded(uploaded);
-      onNotify?.(`Archivo "${file.name}" subido correctamente a Google Drive.`);
+      onNotify?.(`Archivo "${file.name}" guardado de forma segura en la nube.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg === 'DRIVE_AUTH_EXPIRED') {
-        clearDriveAccessToken();
-        setPendingFile(file);
-        setErrorMsg('La sesión de Google Drive expiró. Haz clic en "Autorizar y subir" para continuar.');
-      } else {
-        setErrorMsg(msg);
-        onNotify?.(msg, true);
-      }
+      setErrorMsg(msg);
+      onNotify?.(msg, true);
     } finally {
       setIsUploading(false);
       setProgressPct(0);
@@ -105,43 +103,33 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
       onNotify?.(check.error || 'Archivo inválido.', true);
       return;
     }
-
-    setErrorMsg(null);
-    const cachedToken = getDriveAccessToken();
-    if (cachedToken) {
-      await performUpload(file, cachedToken);
+    if (file.size > MAX_FIREBASE_FILE_BYTES) {
+      const msg = 'El archivo supera 1 GB. Súbelo a WeTransfer o Drive y pega el enlace HTTPS.';
+      setErrorMsg(msg);
+      onNotify?.(msg, true);
       return;
     }
 
-    // Intentar autorizar de inmediato; si el navegador bloquea popup tras file picker, conservar archivo pendiente
-    try {
-      const token = await ensureDriveAccessToken();
-      await performUpload(file, token);
-    } catch (err) {
-      const code = (err as { code?: string })?.code || '';
+    setErrorMsg(null);
+    const targetUid = resolveUploadOwnerUid();
+    if (!targetUid) {
       setPendingFile(file);
-      if (code === 'auth/popup-blocked') {
-        setErrorMsg('Tu navegador bloqueó la ventana de Google. Presiona "Conectar Drive y subir" abajo.');
-      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setErrorMsg('Se cerró la ventana de autorización. Puedes reintentar con un clic abajo.');
-      } else {
-        setErrorMsg(
-          err instanceof Error
-            ? err.message
-            : 'Conecta tu cuenta de Google Drive para guardar el archivo en la nube.'
-        );
-      }
+      setErrorMsg('Inicia sesión para subir el archivo directo (o pega un enlace HTTPS externo).');
+      return;
     }
+
+    await performUpload(file, targetUid);
   };
 
-  const handleRetryPendingUpload = async () => {
+  const handleSignInAndUpload = async () => {
     if (!pendingFile) return;
     setErrorMsg(null);
     try {
-      const token = await ensureDriveAccessToken();
-      await performUpload(pendingFile, token);
+      const user = await signInWithGoogle();
+      const targetUid = ownerUid || user.uid;
+      await performUpload(pendingFile, targetUid);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'No se pudo autorizar Google Drive.';
+      const msg = err instanceof Error ? err.message : 'No se pudo iniciar sesión.';
       setErrorMsg(msg);
     }
   };
@@ -153,6 +141,7 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
       onUploaded(linked);
       setExternalUrlInput('');
       setShowLinkInput(false);
+      setPendingFile(null);
       setErrorMsg(null);
       onNotify?.('Enlace en la nube vinculado correctamente.');
     } catch (err) {
@@ -199,7 +188,7 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
           <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-primary)]">
             <span className="flex items-center gap-1.5">
               <Cloud className="w-3.5 h-3.5 animate-pulse" />
-              Subiendo a Google Drive...
+              Subiendo archivo seguro...
             </span>
             <span className="tabular-nums font-bold">{progressPct}%</span>
           </div>
@@ -226,11 +215,11 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
           </div>
           <button
             type="button"
-            onClick={handleRetryPendingUpload}
+            onClick={() => void handleSignInAndUpload()}
             className="editorial-btn editorial-btn-primary w-full py-1.5 text-[11px]"
           >
             <Cloud className="w-3.5 h-3.5" />
-            <span>Conectar Google Drive y subir ahora</span>
+            <span>Iniciar sesión y subir ahora</span>
           </button>
         </div>
       )}
@@ -262,7 +251,7 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
           <button
             type="button"
             onClick={() => setShowLinkInput((prev) => !prev)}
-            title="Pegar enlace compartido de Google Drive o Dropbox"
+            title="Pegar enlace compartido de Google Drive, Dropbox o WeTransfer"
             aria-label={`Pegar enlace externo para ${title}`}
             className="editorial-btn editorial-btn-ghost px-2.5 py-2 text-xs"
           >
@@ -274,14 +263,14 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
       {showLinkInput && (
         <div className="p-2.5 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-[var(--radius-control)] space-y-2">
           <label className="block text-[10px] font-mono uppercase text-[var(--text-muted)]">
-            Pegar enlace HTTPS de nube (Drive / Dropbox)
+            Pegar enlace HTTPS externo (Drive / Dropbox / WeTransfer)
           </label>
           <div className="flex gap-1.5">
             <input
               type="url"
               value={externalUrlInput}
               onChange={(e) => setExternalUrlInput(e.target.value)}
-              placeholder="https://drive.google.com/..."
+              placeholder="https://..."
               className="editorial-input flex-1 px-2.5 py-1.5 text-[11px]"
             />
             <button
@@ -327,7 +316,7 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
                   className="inline-flex items-center gap-1 font-mono text-[var(--text-secondary)] underline underline-offset-2 hover:text-[var(--text-primary)]"
                 >
                   <ExternalLink className="w-3 h-3" />
-                  <span>Ver en Drive</span>
+                  <span>{asset.storageProvider === 'GOOGLE_DRIVE' ? 'Ver en Drive' : 'Abrir archivo'}</span>
                 </a>
               )}
             </div>

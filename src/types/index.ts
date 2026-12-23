@@ -112,8 +112,9 @@ export interface UploadedAssetFile {
   type: string;
   url?: string;
   viewUrl?: string;
+  storagePath?: string;
   driveFileId?: string;
-  storageProvider?: 'GOOGLE_DRIVE' | 'EXTERNAL_LINK';
+  storageProvider?: 'FIREBASE_STORAGE' | 'GOOGLE_DRIVE' | 'EXTERNAL_LINK';
   uploadedAt: string;
   uploadedBy?: 'CLIENT' | 'OPERATOR';
   version?: number;

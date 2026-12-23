@@ -214,8 +214,12 @@ app.post('/api/webpay/create', async (req: Request, res: Response) => {
         ? String(req.body.orderId)
         : `sto-${Date.now()}`;
       const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
-      const uniqueIds = Array.from(
-        new Set(rawItems.map((i: { releaseId?: string }) => i?.releaseId).filter(isValidDocId))
+      const uniqueIds: string[] = Array.from(
+        new Set(
+          rawItems
+            .map((i: { releaseId?: unknown }) => i?.releaseId)
+            .filter((id: unknown): id is string => isValidDocId(id))
+        )
       );
 
       if (uniqueIds.length === 0) {

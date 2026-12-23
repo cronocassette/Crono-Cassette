@@ -14,6 +14,7 @@ import {
   Firestore,
   Timestamp
 } from 'firebase/firestore';
+import { getStorage, FirebaseStorage } from 'firebase/storage';
 import firebaseOAuthConfig from '../firebase-applet-config.json';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'cronocassette@gmail.com';
@@ -98,6 +99,7 @@ export function logCronoDebug(
 let app!: FirebaseApp;
 let db!: Firestore;
 let auth!: Auth;
+let storage!: FirebaseStorage;
 let googleProvider!: GoogleAuthProvider;
 
 let driveApp!: FirebaseApp;
@@ -115,6 +117,7 @@ try {
       ? getFirestore(app, primaryFirebaseConfig.firestoreDatabaseId)
       : getFirestore(app);
   auth = getAuth(app);
+  storage = getStorage(app);
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({
     prompt: 'select_account'
@@ -139,7 +142,7 @@ try {
   throw error;
 }
 
-export { app, db, auth, googleProvider, driveAuth };
+export { app, db, auth, storage, googleProvider, driveAuth };
 
 export enum OperationType {
   CREATE = 'create',
