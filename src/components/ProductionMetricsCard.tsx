@@ -63,14 +63,26 @@ const CircularOrderGauge: React.FC<CircularGaugeProps> = ({ item }) => {
       .attr('stroke-width', 1)
       .attr('d', progressArc(0) || '');
 
-    progressPath
-      .transition()
-      .duration(650)
-      .ease(d3.easeCubicOut)
-      .attrTween('d', () => {
-        const interpolate = d3.interpolate(0, targetAngle);
-        return (t: number) => progressArc(interpolate(t)) || '';
-      });
+    const durationMs = 650;
+    const interpolateAngle = d3.interpolate(0, targetAngle);
+    let rafId: number | null = null;
+    const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, Math.max(0, elapsed / durationMs));
+      const eased = d3.easeCubicOut(t);
+      progressPath.attr('d', progressArc(interpolateAngle(eased)) || '');
+      if (t < 1) {
+        rafId = requestAnimationFrame(step);
+      }
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(step);
+    } else {
+      progressPath.attr('d', progressArc(targetAngle) || '');
+    }
 
     // Porcentaje central
     g.append('text')
@@ -92,7 +104,9 @@ const CircularOrderGauge: React.FC<CircularGaugeProps> = ({ item }) => {
       .text(`ETAPA ${item.stageIndex}/${item.totalStages}`);
 
     return () => {
-      progressPath.interrupt();
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
     };
   }, [item.progressPercent, item.accentHex, item.stageIndex, item.totalStages]);
 
