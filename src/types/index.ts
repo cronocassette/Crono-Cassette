@@ -219,12 +219,13 @@ export interface CassetteOrder {
   createdAt: string;
   updatedAt: string;
   productionLogs: ProductionLogEntry[];
+  stageAssignments?: OrderStageAssignment[];
 }
 
 /**
  * Matriz Completa de Costos Indexados — Plantilla Crono Cassette (CLP)
- * Modela exactamente las horas de taller interno, proveedor Imprenta 1 (UV/Cassette/Extras),
- * proveedor Imprenta 2 (Carátulas J-Card + traslados), sellado y márgenes por volumen (<50 / >=50).
+ * Modela exactamente las horas de taller interno, proveedor único Imprenta (UV/Cassette/Extras + Carátulas J-Card + traslados),
+ * sellado y márgenes por volumen (<50 / >=50).
  */
 export interface IndexedPricingMatrix {
   // 01. Cassette CRONO Base (C-60 estándar = $4.100 CLP) & Diferenciales
@@ -248,7 +249,7 @@ export interface IndexedPricingMatrix {
   depreciacionMaquinasClp: number;
   otroTallerClp: number;
 
-  // 03. Proveedor Imprenta 1 (Cassette & Complementos Externalizados)
+  // 03. Proveedor Imprenta (Cassette UV/Tampo, Extras & Carátulas J-Card)
   imprentaUvCassetteUnitClp: number;
   imprentaTampo1UnitClp: number;
   imprentaTampo2UnitClp: number;
@@ -258,7 +259,7 @@ export interface IndexedPricingMatrix {
   barcodeStickerUnitClp: number;
   otroImprenta1LotClp: number;
 
-  // 04. Proveedor Imprenta 2 (Carátulas J-Card Externalizadas & Traslado)
+  // Carátulas J-Card & Traslado (misma imprenta)
   caratulaPanel1UnitClp: number;
   caratulaPanel2UnitClp: number;
   caratulaPanel3UnitClp: number;
@@ -350,5 +351,50 @@ export interface FactoryOperator {
   roleTitle: string;
   station: 'MASTERING' | 'PREFLIGHT_QC' | 'DUPLICATION' | 'PRINT_SHOP' | 'DISPATCH' | 'ADMIN_GENERAL';
   email: string;
+  active?: boolean;
   avatar?: string;
 }
+
+export type ProductionStageKey =
+  | 'GESTION_COMERCIAL'
+  | 'PREFLIGHT_QC'
+  | 'MASTERING_PANCAKE'
+  | 'DIMENSIONADO_CORTE'
+  | 'DUPLICACION_ENSAMBLE'
+  | 'SUPERVISION_IMPRENTA'
+  | 'SELLADO_EMPAQUE'
+  | 'DESPACHO';
+
+export interface StageCompensationRule {
+  stageKey: ProductionStageKey;
+  label: string;
+  defaultOperatorId: string;
+  fixedClp: number;
+  perUnitClp: number;
+  hourlyRateClp: number;
+  estimatedHours: number;
+  enabled: boolean;
+}
+
+export interface PartnerShare {
+  operatorId: string;
+  pct: number;
+}
+
+export interface CompensationConfig {
+  stages: StageCompensationRule[];
+  usePricingDepreciationForMachineFund: boolean;
+  machineFundFixedClp: number;
+  partnerShares: PartnerShare[];
+}
+
+export interface OrderStageAssignment {
+  stageKey: ProductionStageKey;
+  operatorId: string;
+  operatorName: string;
+  actualHours?: number;
+  completed: boolean;
+  notes?: string;
+  updatedAt?: string;
+}
+

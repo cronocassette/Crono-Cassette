@@ -53,7 +53,9 @@ import {
   C0ShellItem,
   OrderStatus,
   StoreOrder,
-  AudioInspectionData
+  AudioInspectionData,
+  CompensationConfig,
+  OrderStageAssignment
 } from './types';
 import {
   DEFAULT_INDEXED_PRICING,
@@ -62,6 +64,10 @@ import {
   calculateCassetteQuote,
   normalizePricingMatrix
 } from './lib/pricingEngine';
+import {
+  DEFAULT_COMPENSATION_CONFIG,
+  normalizeCompensationConfig
+} from './lib/compensationEngine';
 
 const FACTORY_OPERATORS: FactoryOperator[] = [
   {
@@ -69,28 +75,32 @@ const FACTORY_OPERATORS: FactoryOperator[] = [
     name: 'Rodrigo Morales',
     roleTitle: 'Jefe de Taller / Duplicación Otari DP-80',
     station: 'DUPLICATION',
-    email: 'rodrigo@cronocassette.cl'
+    email: 'rodrigo@cronocassette.cl',
+    active: true
   },
   {
     id: 'op-2',
     name: 'Camila Soto',
     roleTitle: 'Control de Calidad (QC) & Preprensa Digital',
     station: 'PREFLIGHT_QC',
-    email: 'camila@cronocassette.cl'
+    email: 'camila@cronocassette.cl',
+    active: true
   },
   {
     id: 'op-3',
     name: 'Matías Valdés',
     roleTitle: 'Ingeniero de Mastering Analógico & Corte Cinta',
     station: 'MASTERING',
-    email: 'matias@cronocassette.cl'
+    email: 'matias@cronocassette.cl',
+    active: true
   },
   {
     id: 'op-4',
     name: 'Crono Admin General',
     roleTitle: 'Administrador de Planta / ERP & Precios',
     station: 'ADMIN_GENERAL',
-    email: BOOTSTRAP_ADMIN_EMAIL
+    email: BOOTSTRAP_ADMIN_EMAIL,
+    active: true
   }
 ];
 
@@ -281,6 +291,18 @@ function sanitizeReleasePayload(rel: StoreRelease) {
   });
 }
 
+function sanitizeOperatorPayload(op: FactoryOperator) {
+  return stripUndefined({
+    id: op.id,
+    name: op.name.trim().slice(0, 120),
+    roleTitle: op.roleTitle.trim().slice(0, 160),
+    station: op.station,
+    email: (op.email || '').trim().toLowerCase().slice(0, 160),
+    active: op.active !== false,
+    ...(op.avatar ? { avatar: op.avatar } : {})
+  });
+}
+
 export default function App() {
   const [currentView, setCurrentView] = useState<
     'home' | 'store' | 'configurator' | 'dashboard' | 'admin-erp' | 'admin-pricing' | 'admin-crm'
@@ -296,13 +318,16 @@ export default function App() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const [operators] = useState<FactoryOperator[]>(FACTORY_OPERATORS);
+  const [operators, setOperators] = useState<FactoryOperator[]>(FACTORY_OPERATORS);
   const [activeOperator, setActiveOperator] = useState<FactoryOperator>(FACTORY_OPERATORS[0]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [adminEmails, setAdminEmails] = useState<string[]>([BOOTSTRAP_ADMIN_EMAIL]);
   const [c0Shells, setC0Shells] = useState<C0ShellItem[]>(DEFAULT_C0_SHELLS);
   const [quoteToEdit, setQuoteToEdit] = useState<SavedQuote | null>(null);
   const [pricingMatrix, setPricingMatrix] = useState<IndexedPricingMatrix>(DEFAULT_INDEXED_PRICING);
+  const [compensationConfig, setCompensationConfig] = useState<CompensationConfig>(
+    DEFAULT_COMPENSATION_CONFIG
+  );
   const [releases, setReleases] = useState<StoreRelease[]>(DEFAULT_RELEASES);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [savedQuotes, setSavedQuotes] = useState<SavedQuote[]>([]);
@@ -540,6 +565,26 @@ export default function App() {
                   )
                 );
               }
+
+              const firstOpSnap = await getDoc(doc(db, 'operators', FACTORY_OPERATORS[0].id));
+              if (!firstOpSnap.exists()) {
+                await Promise.all(
+                  FACTORY_OPERATORS.map((op) =>
+                    setDoc(doc(db, 'operators', op.id), {
+                      ...sanitizeOperatorPayload(op),
+                      updatedAt: serverTimestamp()
+                    })
+                  )
+                );
+              }
+
+              const compSnap = await getDoc(doc(db, 'config', 'compensation'));
+              if (!compSnap.exists()) {
+                await setDoc(doc(db, 'config', 'compensation'), {
+                  ...DEFAULT_COMPENSATION_CONFIG,
+                  updatedAt: serverTimestamp()
+                });
+              }
             } catch (seedErr) {
               console.warn('No se requirió sembrado inicial:', seedErr);
             }
@@ -626,6 +671,8 @@ export default function App() {
 
     let unsubUsers: (() => void) | undefined;
     let unsubAdminEmails: (() => void) | undefined;
+    let unsubOperators: (() => void) | undefined;
+    let unsubCompensation: (() => void) | undefined;
 
     if (isAdmin) {
       unsubUsers = onSnapshot(
@@ -651,6 +698,53 @@ export default function App() {
           handleFirestoreError(err, OperationType.LIST, 'adminEmails');
         }
       );
+
+      unsubOperators = onSnapshot(
+        collection(db, 'operators'),
+        (snap) => {
+          if (!snap.empty) {
+            const list = snap.docs.map((d) => {
+              const data = d.data() as Partial<FactoryOperator>;
+              return {
+                id: d.id,
+                name: data.name || 'Operador',
+                roleTitle: data.roleTitle || 'Planta Crono',
+                station: data.station || 'DUPLICATION',
+                email: data.email || '',
+                active: data.active !== false,
+                ...(data.avatar ? { avatar: data.avatar } : {})
+              } as FactoryOperator;
+            });
+            list.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+            setOperators(list);
+            setActiveOperator((prev) => {
+              const updated = list.find((op) => op.id === prev.id && op.active !== false);
+              if (updated) return updated;
+              return list.find((op) => op.active !== false) || list[0];
+            });
+          }
+        },
+        (err) => {
+          logCronoDebug('Error al escuchar /operators en Firestore (¿falta publicar firestore.rules?)', err);
+        }
+      );
+
+      unsubCompensation = onSnapshot(
+        doc(db, 'config', 'compensation'),
+        (snap) => {
+          if (snap.exists()) {
+            setCompensationConfig(
+              normalizeCompensationConfig(snap.data() as Partial<CompensationConfig>)
+            );
+          }
+        },
+        (err) => {
+          logCronoDebug(
+            'Error al escuchar /config/compensation en Firestore (¿falta publicar firestore.rules?)',
+            err
+          );
+        }
+      );
     }
 
     return () => {
@@ -658,6 +752,8 @@ export default function App() {
       unsubOrders();
       if (unsubUsers) unsubUsers();
       if (unsubAdminEmails) unsubAdminEmails();
+      if (unsubOperators) unsubOperators();
+      if (unsubCompensation) unsubCompensation();
     };
   }, [isAuthReady, currentUser?.id, currentUser?.role]);
 
@@ -781,6 +877,66 @@ export default function App() {
     }
   };
 
+  // CRM: Nómina editable de operadores de planta (/operators)
+  const handleSaveOperator = async (op: FactoryOperator) => {
+    const clean = sanitizeOperatorPayload(op);
+    try {
+      await setDoc(doc(db, 'operators', clean.id), {
+        ...clean,
+        updatedAt: serverTimestamp()
+      });
+      setOperators((prev) => {
+        const exists = prev.some((item) => item.id === clean.id);
+        const next = exists
+          ? prev.map((item) => (item.id === clean.id ? clean : item))
+          : [...prev, clean];
+        next.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+        return next;
+      });
+      setActiveOperator((prev) => (prev.id === clean.id ? clean : prev));
+      showToast(`Integrante "${clean.name}" guardado en la nómina.`);
+    } catch (err) {
+      logCronoDebug(`Error guardando operador operators/${clean.id}`, err);
+      showToast(
+        'No se pudo guardar en Firestore. Recuerda publicar las nuevas reglas (firestore.rules) en Firebase Console.',
+        'error'
+      );
+    }
+  };
+
+  const handleToggleOperatorActive = async (operatorId: string, active: boolean) => {
+    const target = operators.find((op) => op.id === operatorId);
+    if (!target) return;
+    await handleSaveOperator({ ...target, active });
+  };
+
+  const handleDeleteOperator = async (operatorId: string) => {
+    if (operators.length <= 1) {
+      showToast('Debe permanecer al menos un operador en la nómina.', 'error');
+      return;
+    }
+    const target = operators.find((op) => op.id === operatorId);
+    try {
+      await deleteDoc(doc(db, 'operators', operatorId));
+      setOperators((prev) => {
+        const remaining = prev.filter((op) => op.id !== operatorId);
+        setActiveOperator((curr) =>
+          curr.id === operatorId
+            ? remaining.find((op) => op.active !== false) || remaining[0]
+            : curr
+        );
+        return remaining;
+      });
+      showToast(`Integrante "${target?.name || 'operador'}" eliminado de la nómina.`);
+    } catch (err) {
+      logCronoDebug(`Error eliminando operador operators/${operatorId}`, err);
+      showToast(
+        'No se pudo eliminar en Firestore. Recuerda publicar las nuevas reglas (firestore.rules) en Firebase Console.',
+        'error'
+      );
+    }
+  };
+
   const handleToggleUserRole = async (userId: string, newRole: 'ADMIN' | 'CLIENT') => {
     const target = users.find((u) => u.id === userId);
     if (!target || !currentUser) return;
@@ -828,6 +984,24 @@ export default function App() {
       showToast('Matriz de costos Excel guardada e indexada en Firestore.');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'config/pricing');
+    }
+  };
+
+  const handleUpdateCompensationConfig = async (updated: CompensationConfig) => {
+    const clean = normalizeCompensationConfig(updated);
+    setCompensationConfig(clean);
+    try {
+      await setDoc(doc(db, 'config', 'compensation'), {
+        ...clean,
+        updatedAt: serverTimestamp()
+      });
+      showToast('Reglas de pago por etapa y reparto entre socios guardadas.');
+    } catch (err) {
+      logCronoDebug('Error guardando config/compensation', err);
+      showToast(
+        'No se pudo guardar en Firestore. Recuerda publicar las nuevas reglas (firestore.rules) en Firebase Console.',
+        'error'
+      );
     }
   };
 
@@ -1210,6 +1384,28 @@ export default function App() {
     }
   };
 
+  const handleSaveOrderStageAssignments = async (
+    orderId: string,
+    assignments: OrderStageAssignment[]
+  ) => {
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, stageAssignments: assignments } : o))
+    );
+    try {
+      await updateDoc(doc(db, 'orders', orderId), stripUndefined({
+        stageAssignments: assignments,
+        updatedAt: serverTimestamp()
+      }));
+      showToast('Operadores y horas reales guardados en la orden.');
+    } catch (err) {
+      logCronoDebug(`Error guardando stageAssignments en orders/${orderId}`, err);
+      showToast(
+        'No se pudo guardar en Firestore. Recuerda publicar las nuevas reglas (firestore.rules) en Firebase Console.',
+        'error'
+      );
+    }
+  };
+
   const handleApprovePreflight = async (orderId: string, operatorNotes: string) => {
     const order = orders.find((o) => o.id === orderId);
     if (!order) return;
@@ -1547,6 +1743,10 @@ export default function App() {
             onApprovePreflight={handleApprovePreflight}
             onRejectPreflight={handleRejectPreflight}
             onReplaceFileByAdmin={handleReplaceFileByAdmin}
+            onSaveOrderStageAssignments={handleSaveOrderStageAssignments}
+            operators={operators}
+            pricingMatrix={pricingMatrix}
+            compensationConfig={compensationConfig}
             activeOperatorName={activeOperator.name}
             onOpenPaymentModal={(order) => {
               setPaymentModalState({
@@ -1575,6 +1775,9 @@ export default function App() {
             onUpdateC0ShellStock={handleUpdateC0ShellStock}
             onUpdateC0ShellPhoto={handleUpdateC0ShellPhoto}
             onAddC0Shell={handleAddC0Shell}
+            compensationConfig={compensationConfig}
+            onUpdateCompensationConfig={handleUpdateCompensationConfig}
+            operators={operators}
           />
         )}
 
@@ -1586,11 +1789,16 @@ export default function App() {
             operators={operators}
             activeOperator={activeOperator}
             onSwitchOperator={setActiveOperator}
+            onSaveOperator={handleSaveOperator}
+            onDeleteOperator={handleDeleteOperator}
+            onToggleOperatorActive={handleToggleOperatorActive}
             onInspectQuote={handleEditQuote}
             onToggleUserRole={handleToggleUserRole}
             adminEmails={adminEmails}
             onAddAdminEmail={handleAddAdminEmail}
             onRemoveAdminEmail={handleRemoveAdminEmail}
+            pricingMatrix={pricingMatrix}
+            compensationConfig={compensationConfig}
           />
         )}
       </main>

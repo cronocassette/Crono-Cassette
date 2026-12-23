@@ -1984,17 +1984,11 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
                       </span>
                     </div>
                     <div className="flex justify-between gap-4">
-                      <span className="text-[var(--text-secondary)]">Proveedor Imprenta 1 (Impresión Cassette / Complementos)</span>
-                      <span className="font-mono tabular-nums font-bold shrink-0">
-                        ${quote.costStructure.imprentaCassetteTotalClp.toLocaleString('es-CL')} CLP
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-4">
                       <span className="text-[var(--text-secondary)]">
-                        Proveedor Imprenta 2 (Carátulas {formatJCardLabel(jCardType)} + Traslados)
+                        Proveedor Imprenta (Impresión Cassette + Carátulas {formatJCardLabel(jCardType)} + Traslado)
                       </span>
                       <span className="font-mono tabular-nums font-bold shrink-0">
-                        ${quote.costStructure.imprentaCaratulasTotalClp.toLocaleString('es-CL')} CLP
+                        ${(quote.costStructure.imprentaCassetteTotalClp + quote.costStructure.imprentaCaratulasTotalClp).toLocaleString('es-CL')} CLP
                       </span>
                     </div>
                     <div className="flex justify-between gap-4">

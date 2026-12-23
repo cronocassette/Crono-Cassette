@@ -166,14 +166,28 @@ service cloud.firestore {
         && data.ivaPct is number && data.ivaPct >= 0 && data.ivaPct <= 50;
     }
 
+    function isValidCompensationConfig(data) {
+      return data.keys().hasAll(['stages', 'usePricingDepreciationForMachineFund', 'machineFundFixedClp', 'partnerShares', 'updatedAt'])
+        && data.keys().hasOnly(['stages', 'usePricingDepreciationForMachineFund', 'machineFundFixedClp', 'partnerShares', 'updatedAt'])
+        && data.stages is list && data.stages.size() >= 1 && data.stages.size() <= 20
+        && data.usePricingDepreciationForMachineFund is bool
+        && data.machineFundFixedClp is number && data.machineFundFixedClp >= 0
+        && data.partnerShares is list && data.partnerShares.size() <= 20;
+    }
+
     match /config/{configId} {
-      allow get: if isValidId(configId) && configId == 'pricing';
+      allow get: if isValidId(configId) && (
+        configId == 'pricing' ||
+        (configId == 'compensation' && isAdmin())
+      );
       allow list: if false;
       allow create, update: if isValidId(configId)
-        && configId == 'pricing'
         && isAdmin()
-        && isValidPricingConfig(incoming())
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (configId == 'pricing' && isValidPricingConfig(incoming())) ||
+          (configId == 'compensation' && isValidCompensationConfig(incoming()))
+        );
       allow delete: if false;
     }
 
@@ -309,7 +323,8 @@ service cloud.firestore {
           'catalogNumber', 'status', 'priority', 'config', 'quote', 'shellColorHex', 'shellColorName', 'assets',
           'audioSideA', 'audioSideB', 'digitalProof', 'preflightReview', 'shipping', 'billing',
           'depositPaid', 'depositPaidAt', 'depositIntentId', 'balancePaid', 'balancePaidAt', 'balanceIntentId',
-          'factoryNotes', 'qaPhotos', 'trackingNumber', 'carrierName', 'createdAt', 'updatedAt', 'productionLogs'
+          'factoryNotes', 'qaPhotos', 'trackingNumber', 'carrierName', 'createdAt', 'updatedAt', 'productionLogs',
+          'stageAssignments'
         ])
         && data.id is string && data.id.size() <= 128
         && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40
@@ -323,7 +338,8 @@ service cloud.firestore {
         && data.depositPaid is bool
         && data.balancePaid is bool
         && (!('factoryNotes' in data) || (data.factoryNotes is string && data.factoryNotes.size() <= 1500))
-        && (!('trackingNumber' in data) || (data.trackingNumber is string && data.trackingNumber.size() <= 80));
+        && (!('trackingNumber' in data) || (data.trackingNumber is string && data.trackingNumber.size() <= 80))
+        && (!('stageAssignments' in data) || (data.stageAssignments is list && data.stageAssignments.size() <= 20));
     }
 
     match /orders/{orderId} {
@@ -394,6 +410,30 @@ service cloud.firestore {
         );
 
       allow update, delete: if isValidId(storeOrderId) && isAdmin();
+    }
+
+    // ========================================================
+    // /operators/{operatorId} — Nómina Editable de Planta
+    // ========================================================
+    function isValidFactoryOperator(data) {
+      return data.keys().hasAll(['id', 'name', 'roleTitle', 'station', 'email', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'roleTitle', 'station', 'email', 'active', 'avatar', 'updatedAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 160
+        && data.station in ['MASTERING', 'PREFLIGHT_QC', 'DUPLICATION', 'PRINT_SHOP', 'DISPATCH', 'ADMIN_GENERAL']
+        && data.email is string && data.email.size() <= 160
+        && data.active is bool
+        && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 500));
+    }
+
+    match /operators/{operatorId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(operatorId) && isAdmin()
+        && isValidFactoryOperator(incoming())
+        && incoming().id == operatorId
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(operatorId) && isAdmin();
     }
   }
 }

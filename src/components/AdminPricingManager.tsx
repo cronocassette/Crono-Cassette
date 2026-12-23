@@ -7,7 +7,8 @@ import {
   CheckCircle,
   Camera,
   RotateCcw,
-  Calculator
+  Calculator,
+  Wallet
 } from 'lucide-react';
 import {
   IndexedPricingMatrix,
@@ -16,7 +17,9 @@ import {
   C0ShellItem,
   ShellCategoryType,
   JCardStyleType,
-  ShellPrintMethodType
+  ShellPrintMethodType,
+  CompensationConfig,
+  FactoryOperator
 } from '../types';
 import {
   DEFAULT_C0_SHELLS,
@@ -24,6 +27,8 @@ import {
   calculateCassetteQuote,
   normalizePricingMatrix
 } from '../lib/pricingEngine';
+import { DEFAULT_COMPENSATION_CONFIG } from '../lib/compensationEngine';
+import { AdminCompensationPanel, FourPocketsSummary } from './AdminCompensationPanel';
 
 interface AdminPricingManagerProps {
   pricingMatrix: IndexedPricingMatrix;
@@ -36,6 +41,9 @@ interface AdminPricingManagerProps {
   onUpdateC0ShellStock?: (shellId: string, newStock: number) => void | Promise<void>;
   onUpdateC0ShellPhoto?: (shellId: string, newImageUrl: string) => void | Promise<void>;
   onAddC0Shell?: (newShell: C0ShellItem) => void | Promise<void>;
+  compensationConfig?: CompensationConfig;
+  onUpdateCompensationConfig?: (updated: CompensationConfig) => void | Promise<void>;
+  operators?: FactoryOperator[];
 }
 
 const formatClp = (val: number) => `$${Math.round(val).toLocaleString('es-CL')}`;
@@ -54,9 +62,12 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
   c0Shells = DEFAULT_C0_SHELLS,
   onUpdateC0ShellStock,
   onUpdateC0ShellPhoto,
-  onAddC0Shell
+  onAddC0Shell,
+  compensationConfig = DEFAULT_COMPENSATION_CONFIG,
+  onUpdateCompensationConfig = () => {},
+  operators = []
 }) => {
-  const [activeTab, setActiveTab] = useState<'pricing' | 'c0-stock' | 'releases'>('pricing');
+  const [activeTab, setActiveTab] = useState<'pricing' | 'compensation' | 'c0-stock' | 'releases'>('pricing');
   const [formData, setFormData] = useState<IndexedPricingMatrix>(() => normalizePricingMatrix(pricingMatrix));
   const [savedAlert, setSavedAlert] = useState<boolean>(false);
   const [confirmDeleteReleaseId, setConfirmDeleteReleaseId] = useState<string | null>(null);
@@ -244,6 +255,18 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab('compensation')}
+            className={`px-3 py-1.5 rounded-[var(--radius-control)] cursor-pointer font-semibold flex items-center gap-1.5 transition-colors ${
+              activeTab === 'compensation'
+                ? 'bg-[var(--bg-surface-invert)] text-[var(--text-invert)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Wallet className="w-3.5 h-3.5" />
+            <span>Pagos, Etapas &amp; Socios</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab('c0-stock')}
             className={`px-3 py-1.5 rounded-[var(--radius-control)] cursor-pointer font-semibold flex items-center gap-1.5 transition-colors ${
               activeTab === 'c0-stock'
@@ -316,8 +339,8 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
             </div>
           </div>
 
-          {/* 5 Bloques de costos del Excel */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 text-xs">
+          {/* 4 Bloques de costos (Imprenta unificada en un solo proveedor) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
             {/* Bloque 1 */}
             <div className="editorial-panel-firm p-4 space-y-3">
               <div className="border-b border-[var(--border-subtle)] pb-2.5">
@@ -545,194 +568,197 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
               </div>
             </div>
 
-            {/* Bloque 3 */}
-            <div className="editorial-panel-firm p-4 space-y-3">
-              <div className="border-b border-[var(--border-subtle)] pb-2.5">
-                <span className="editorial-tag bg-[var(--bg-surface-invert)] text-[var(--text-invert)] mb-1.5">
-                  03 · Proveedor Imprenta 1 (Cassette)
-                </span>
-                <span className="text-[11px] text-[var(--text-secondary)] block">
-                  Externalización UV sobre carcasa y complementos
-                </span>
+            {/* Bloque 3 Unificado: Proveedor Imprenta (Cassette UV/Tampo + Carátulas J-Card) */}
+            <div className="editorial-panel-firm p-4 space-y-4 md:col-span-2">
+              <div className="border-b border-[var(--border-subtle)] pb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="editorial-tag bg-[var(--bg-surface-invert)] text-[var(--text-invert)] mb-1.5">
+                    03 · Proveedor Imprenta Único (Cassette + Carátulas)
+                  </span>
+                  <span className="text-[11px] text-[var(--text-secondary)] block">
+                    Todo el trabajo externalizado en una sola imprenta: impresión UV/tampo sobre cassette, extras y carátulas J-Card con traslado
+                  </span>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Impresión UV / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.imprentaUvCassetteUnitClp}
-                    onChange={(e) => updateNum('imprentaUvCassetteUnitClp', e.target.value)}
-                    className={inputCls}
-                  />
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* Sub-sección: Cassette & Complementos */}
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-mono font-bold uppercase tracking-wide text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-1">
+                    Impresión sobre cassette y extras
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Impresión UV / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.imprentaUvCassetteUnitClp}
+                        onChange={(e) => updateNum('imprentaUvCassetteUnitClp', e.target.value)}
+                        className={highlightInputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Tampo 1 Color / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.imprentaTampo1UnitClp}
+                        onChange={(e) => updateNum('imprentaTampo1UnitClp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Tampo 2 Col. / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.imprentaTampo2UnitClp}
+                        onChange={(e) => updateNum('imprentaTampo2UnitClp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Adhesivo Cassette / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.adhesivoCassetteUnitClp}
+                        onChange={(e) => updateNum('adhesivoCassetteUnitClp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Faja / Caja Cartón / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.fajaCajaCartonUnitClp}
+                        onChange={(e) => updateNum('fajaCajaCartonUnitClp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Cupón Descarga / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.cuponDescargaUnitClp}
+                        onChange={(e) => updateNum('cuponDescargaUnitClp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Sticker EAN-13 / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.barcodeStickerUnitClp}
+                        onChange={(e) => updateNum('barcodeStickerUnitClp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Otro Adicional Lote</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.otroImprenta1LotClp}
+                        onChange={(e) => updateNum('otroImprenta1LotClp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Tampo 1 Color / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.imprentaTampo1UnitClp}
-                    onChange={(e) => updateNum('imprentaTampo1UnitClp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Tampo 2 Col. / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.imprentaTampo2UnitClp}
-                    onChange={(e) => updateNum('imprentaTampo2UnitClp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Adhesivo Cassette / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.adhesivoCassetteUnitClp}
-                    onChange={(e) => updateNum('adhesivoCassetteUnitClp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Faja / Caja Cartón / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.fajaCajaCartonUnitClp}
-                    onChange={(e) => updateNum('fajaCajaCartonUnitClp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Cupón Descarga / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.cuponDescargaUnitClp}
-                    onChange={(e) => updateNum('cuponDescargaUnitClp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Sticker EAN-13 / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.barcodeStickerUnitClp}
-                    onChange={(e) => updateNum('barcodeStickerUnitClp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Otro Adicional Lote</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.otroImprenta1LotClp}
-                    onChange={(e) => updateNum('otroImprenta1LotClp', e.target.value)}
-                    className={inputCls}
-                  />
+
+                {/* Sub-sección: Carátulas J-Card & Traslado */}
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-mono font-bold uppercase tracking-wide text-[var(--text-primary)] border-b border-[var(--border-subtle)] pb-1">
+                    Carátulas J-Card, arranques y traslado
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">J-Card 1 Panel / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.caratulaPanel1UnitClp}
+                        onChange={(e) => updateNum('caratulaPanel1UnitClp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">J-Card 2 Paneles / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.caratulaPanel2UnitClp}
+                        onChange={(e) => updateNum('caratulaPanel2UnitClp', e.target.value)}
+                        className={highlightInputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">J-Card 3 Paneles / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.caratulaPanel3UnitClp}
+                        onChange={(e) => updateNum('caratulaPanel3UnitClp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">J-Card 4-6 Paneles / ud</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.caratulaPanel4PlusUnitClp}
+                        onChange={(e) => updateNum('caratulaPanel4PlusUnitClp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Arranque 50-75 uds</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.caratulaSetup50a75Clp}
+                        onChange={(e) => updateNum('caratulaSetup50a75Clp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Arranque 76-100 uds</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={formData.caratulaSetup75a100Clp}
+                        onChange={(e) => updateNum('caratulaSetup75a100Clp', e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                      Traslado Imprenta (Fijo por lote CLP)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={formData.trasladoImprentaClp}
+                      onChange={(e) => updateNum('trasladoImprentaClp', e.target.value)}
+                      className={inputCls}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* Bloque 4 */}
-            <div className="editorial-panel-firm p-4 space-y-3">
-              <div className="border-b border-[var(--border-subtle)] pb-2.5">
-                <span className="editorial-tag bg-[var(--bg-surface-invert)] text-[var(--text-invert)] mb-1.5">
-                  04 · Proveedor Imprenta 2 (Carátulas)
-                </span>
-                <span className="text-[11px] text-[var(--text-secondary)] block">
-                  Impresión J-Card por paneles, mínimos y traslado
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">J-Card 1 Panel / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.caratulaPanel1UnitClp}
-                    onChange={(e) => updateNum('caratulaPanel1UnitClp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">J-Card 2 Paneles / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.caratulaPanel2UnitClp}
-                    onChange={(e) => updateNum('caratulaPanel2UnitClp', e.target.value)}
-                    className={highlightInputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">J-Card 3 Paneles / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.caratulaPanel3UnitClp}
-                    onChange={(e) => updateNum('caratulaPanel3UnitClp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">J-Card 4-6 Paneles / ud</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.caratulaPanel4PlusUnitClp}
-                    onChange={(e) => updateNum('caratulaPanel4PlusUnitClp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Arranque 50-75 uds</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.caratulaSetup50a75Clp}
-                    onChange={(e) => updateNum('caratulaSetup50a75Clp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Arranque 76-100 uds</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.caratulaSetup75a100Clp}
-                    onChange={(e) => updateNum('caratulaSetup75a100Clp', e.target.value)}
-                    className={inputCls}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
-                  Traslado Imprenta (Fijo por lote CLP)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={formData.trasladoImprentaClp}
-                  onChange={(e) => updateNum('trasladoImprentaClp', e.target.value)}
-                  className={inputCls}
-                />
-              </div>
-            </div>
-
-            {/* Bloque 5 */}
             <div className="editorial-panel-firm p-4 space-y-3 md:col-span-2">
               <div className="border-b border-[var(--border-subtle)] pb-2.5">
                 <span className="editorial-tag bg-[var(--bg-surface-invert)] text-[var(--text-invert)] mb-1.5">
-                  05 · Sellado, Estuches Norelco, Utilidad Crono e IVA
+                  04 · Sellado, Estuches Norelco, Utilidad Crono e IVA
                 </span>
                 <span className="text-[11px] text-[var(--text-secondary)] block">
                   Márgenes de utilidad por volumen (&lt;50 fijo / ≥50 variable), sellado celofán e IVA web en CLP
@@ -940,21 +966,20 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
                   </tr>
                   <tr>
                     <td className="py-2.5 px-3 font-sans text-[var(--text-secondary)]">
-                      Proveedor Imprenta 1 (UV / Tampo / Adhesivos / Complementos)
+                      Proveedor Imprenta (UV / Tampo / Extras + Carátulas J-Card + Traslado)
                     </td>
-                    <td className="py-2.5 px-3 text-right">{formatClp(simAuto.costStructure.imprentaCassetteTotalClp)}</td>
-                    <td className="py-2.5 px-3 text-right">{formatClp(simManual.costStructure.imprentaCassetteTotalClp)}</td>
-                    <td className="py-2.5 px-3 text-right text-[var(--text-muted)]">{formatClp(simAuto.costStructure.imprentaCassetteTotalClp / simUnits)}</td>
-                    <td className="py-2.5 px-3 text-right text-[var(--text-muted)]">{formatClp(simManual.costStructure.imprentaCassetteTotalClp / simUnits)}</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2.5 px-3 font-sans text-[var(--text-secondary)]">
-                      Proveedor Imprenta 2 (Carátulas J-Card + Arranques + Traslado)
+                    <td className="py-2.5 px-3 text-right">
+                      {formatClp(simAuto.costStructure.imprentaCassetteTotalClp + simAuto.costStructure.imprentaCaratulasTotalClp)}
                     </td>
-                    <td className="py-2.5 px-3 text-right">{formatClp(simAuto.costStructure.imprentaCaratulasTotalClp)}</td>
-                    <td className="py-2.5 px-3 text-right">{formatClp(simManual.costStructure.imprentaCaratulasTotalClp)}</td>
-                    <td className="py-2.5 px-3 text-right text-[var(--text-muted)]">{formatClp(simAuto.costStructure.imprentaCaratulasTotalClp / simUnits)}</td>
-                    <td className="py-2.5 px-3 text-right text-[var(--text-muted)]">{formatClp(simManual.costStructure.imprentaCaratulasTotalClp / simUnits)}</td>
+                    <td className="py-2.5 px-3 text-right">
+                      {formatClp(simManual.costStructure.imprentaCassetteTotalClp + simManual.costStructure.imprentaCaratulasTotalClp)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right text-[var(--text-muted)]">
+                      {formatClp((simAuto.costStructure.imprentaCassetteTotalClp + simAuto.costStructure.imprentaCaratulasTotalClp) / simUnits)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right text-[var(--text-muted)]">
+                      {formatClp((simManual.costStructure.imprentaCassetteTotalClp + simManual.costStructure.imprentaCaratulasTotalClp) / simUnits)}
+                    </td>
                   </tr>
                   <tr>
                     <td className="py-2.5 px-3 font-sans text-[var(--text-secondary)]">Sellado Celofán y Terminación</td>
@@ -998,8 +1023,26 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
                 </tbody>
               </table>
             </div>
+
+            <FourPocketsSummary
+              quote={simAuto}
+              pricingMatrix={formData}
+              compensationConfig={compensationConfig}
+              operators={operators}
+              compact
+            />
           </div>
         </form>
+      )}
+
+      {/* Pestaña 2: Reglas de Pago por Etapa, Fondo de Máquinas y Socios */}
+      {activeTab === 'compensation' && (
+        <AdminCompensationPanel
+          compensationConfig={compensationConfig}
+          onUpdateCompensationConfig={onUpdateCompensationConfig}
+          pricingMatrix={formData}
+          operators={operators}
+        />
       )}
 
       {/* Pestaña 2: Stock Carcasas C-0 y Fotos */}

@@ -10,11 +10,36 @@ import {
   Trash2,
   Lock,
   Download,
-  BarChart3
+  BarChart3,
+  Pencil,
+  Check,
+  X,
+  UserCog,
+  Wallet
 } from 'lucide-react';
-import { UserProfile, SavedQuote, CassetteOrder, FactoryOperator, OrderStatus } from '../types';
+import {
+  UserProfile,
+  SavedQuote,
+  CassetteOrder,
+  FactoryOperator,
+  OrderStatus,
+  IndexedPricingMatrix,
+  CompensationConfig
+} from '../types';
 import { downloadOrdersCsv, formatOrderStatusLabel } from '../lib/csvExport';
+import { DEFAULT_INDEXED_PRICING } from '../lib/pricingEngine';
+import { DEFAULT_COMPENSATION_CONFIG } from '../lib/compensationEngine';
 import { ProductionInsightsPanel } from './ProductionInsightsPanel';
+import { AdminMonthlyPayoutPanel } from './AdminMonthlyPayoutPanel';
+
+const STATION_LABELS: Record<FactoryOperator['station'], string> = {
+  MASTERING: 'Mastering y Corte Cinta',
+  PREFLIGHT_QC: 'Preflight / Control de Calidad (QC)',
+  DUPLICATION: 'Duplicación y Ensamble',
+  PRINT_SHOP: 'Supervisión de Imprenta',
+  DISPATCH: 'Sellado y Despacho',
+  ADMIN_GENERAL: 'Administración General'
+};
 
 interface AdminCRMProps {
   users: UserProfile[];
@@ -23,11 +48,16 @@ interface AdminCRMProps {
   operators: FactoryOperator[];
   activeOperator: FactoryOperator;
   onSwitchOperator: (op: FactoryOperator) => void;
+  onSaveOperator: (op: FactoryOperator) => void | Promise<void>;
+  onDeleteOperator: (operatorId: string) => void | Promise<void>;
+  onToggleOperatorActive: (operatorId: string, active: boolean) => void | Promise<void>;
   onInspectQuote: (quote: SavedQuote) => void;
   onToggleUserRole: (userId: string, newRole: 'ADMIN' | 'CLIENT') => void;
   adminEmails: string[];
   onAddAdminEmail: (email: string) => void;
   onRemoveAdminEmail: (email: string) => void;
+  pricingMatrix?: IndexedPricingMatrix;
+  compensationConfig?: CompensationConfig;
 }
 
 export const AdminCRM: React.FC<AdminCRMProps> = ({
@@ -37,16 +67,71 @@ export const AdminCRM: React.FC<AdminCRMProps> = ({
   operators,
   activeOperator,
   onSwitchOperator,
+  onSaveOperator,
+  onDeleteOperator,
+  onToggleOperatorActive,
   onInspectQuote,
   onToggleUserRole,
   adminEmails,
   onAddAdminEmail,
-  onRemoveAdminEmail
+  onRemoveAdminEmail,
+  pricingMatrix = DEFAULT_INDEXED_PRICING,
+  compensationConfig = DEFAULT_COMPENSATION_CONFIG
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [crmViewTab, setCrmViewTab] = useState<'users' | 'quotes' | 'orders' | 'insights' | 'roles'>('users');
+  const [crmViewTab, setCrmViewTab] = useState<'users' | 'quotes' | 'orders' | 'insights' | 'team' | 'payouts' | 'roles'>('users');
   const [orderStatusFilter, setOrderStatusFilter] = useState<'ALL' | OrderStatus>('ALL');
   const [newAdminEmailInput, setNewAdminEmailInput] = useState('');
+
+  // Estado del formulario de Nómina / Equipo
+  const [editingOpId, setEditingOpId] = useState<string | null>(null);
+  const [opName, setOpName] = useState('');
+  const [opRoleTitle, setOpRoleTitle] = useState('');
+  const [opStation, setOpStation] = useState<FactoryOperator['station']>('DUPLICATION');
+  const [opEmail, setOpEmail] = useState('');
+  const [opActive, setOpActive] = useState(true);
+  const [confirmDeleteOpId, setConfirmDeleteOpId] = useState<string | null>(null);
+
+  const activeOperators = operators.filter((op) => op.active !== false);
+  const dropdownOperators = activeOperators.length > 0 ? activeOperators : operators;
+
+  const resetOperatorForm = () => {
+    setEditingOpId(null);
+    setOpName('');
+    setOpRoleTitle('');
+    setOpStation('DUPLICATION');
+    setOpEmail('');
+    setOpActive(true);
+  };
+
+  const handleStartEditOperator = (op: FactoryOperator) => {
+    setEditingOpId(op.id);
+    setOpName(op.name);
+    setOpRoleTitle(op.roleTitle);
+    setOpStation(op.station);
+    setOpEmail(op.email || '');
+    setOpActive(op.active !== false);
+    setConfirmDeleteOpId(null);
+  };
+
+  const handleSubmitOperator = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = opName.trim();
+    const cleanRole = opRoleTitle.trim();
+    if (!cleanName || !cleanRole) return;
+
+    const payload: FactoryOperator = {
+      id: editingOpId || `op-${Date.now()}`,
+      name: cleanName,
+      roleTitle: cleanRole,
+      station: opStation,
+      email: opEmail.trim().toLowerCase(),
+      active: opActive
+    };
+
+    await onSaveOperator(payload);
+    resetOperatorForm();
+  };
 
   const filteredUsers = users.filter(
     (u) =>
@@ -111,25 +196,35 @@ export const AdminCRM: React.FC<AdminCRMProps> = ({
         {/* Selector de Operador Activo de Fábrica */}
         <div className="editorial-panel-firm flex items-center gap-2.5 px-3.5 py-2 text-xs">
           <UserCheck className="w-4 h-4 shrink-0" style={{ color: 'var(--status-ok-border)' }} />
-          <div>
+          <div className="min-w-0">
             <span className="text-[10px] font-mono uppercase tracking-wide text-[var(--text-muted)] block">
               Operador en turno
             </span>
             <select
-              value={activeOperator.id}
+              value={dropdownOperators.some((op) => op.id === activeOperator.id) ? activeOperator.id : dropdownOperators[0]?.id || ''}
               onChange={(e) => {
                 const found = operators.find((op) => op.id === e.target.value);
                 if (found) onSwitchOperator(found);
               }}
-              className="bg-transparent text-[var(--text-primary)] font-semibold focus:outline-none cursor-pointer"
+              className="bg-transparent text-[var(--text-primary)] font-semibold focus:outline-none cursor-pointer max-w-[300px] sm:max-w-[360px]"
             >
-              {operators.map((op) => (
+              {dropdownOperators.map((op) => (
                 <option key={op.id} value={op.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                   {op.name} — {op.roleTitle}
                 </option>
               ))}
             </select>
           </div>
+          <button
+            type="button"
+            onClick={() => setCrmViewTab('team')}
+            title="Editar nómina de operadores"
+            aria-label="Editar nómina de operadores"
+            className="editorial-btn editorial-btn-ghost px-2 py-1.5 text-[11px] shrink-0"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Editar</span>
+          </button>
         </div>
       </div>
 
@@ -228,6 +323,28 @@ export const AdminCRM: React.FC<AdminCRMProps> = ({
 
             <button
               type="button"
+              onClick={() => setCrmViewTab('team')}
+              className={`editorial-btn px-3.5 py-2 text-xs ${
+                crmViewTab === 'team' ? 'editorial-btn-ink' : 'editorial-btn-ghost'
+              }`}
+            >
+              <UserCog className="w-3.5 h-3.5" />
+              <span>Nómina / Equipo ({operators.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCrmViewTab('payouts')}
+              className={`editorial-btn px-3.5 py-2 text-xs ${
+                crmViewTab === 'payouts' ? 'editorial-btn-ink' : 'editorial-btn-ghost'
+              }`}
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              <span>Liquidación Mensual</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setCrmViewTab('roles')}
               className={`editorial-btn px-3.5 py-2 text-xs ${
                 crmViewTab === 'roles' ? 'editorial-btn-ink' : 'editorial-btn-ghost'
@@ -263,7 +380,7 @@ export const AdminCRM: React.FC<AdminCRMProps> = ({
               </div>
             )}
 
-            {crmViewTab !== 'roles' && (
+            {crmViewTab !== 'roles' && crmViewTab !== 'team' && crmViewTab !== 'payouts' && (
               <div className="flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-[var(--radius-control)] px-3 py-1.5 text-xs w-full sm:w-64">
                 <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
                 <input
@@ -276,16 +393,18 @@ export const AdminCRM: React.FC<AdminCRMProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={filteredOrders.length === 0}
-              onClick={() => downloadOrdersCsv(filteredOrders, 'crono-crm-ordenes')}
-              className="editorial-btn editorial-btn-primary px-3.5 py-2 text-xs whitespace-nowrap"
-              title="Exportar órdenes filtradas a CSV para control de inventario y finanzas"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Exportar CSV ({filteredOrders.length})</span>
-            </button>
+            {crmViewTab !== 'payouts' && (
+              <button
+                type="button"
+                disabled={filteredOrders.length === 0}
+                onClick={() => downloadOrdersCsv(filteredOrders, 'crono-crm-ordenes')}
+                className="editorial-btn editorial-btn-primary px-3.5 py-2 text-xs whitespace-nowrap"
+                title="Exportar órdenes filtradas a CSV para control de inventario y finanzas"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Exportar CSV ({filteredOrders.length})</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -533,6 +652,259 @@ export const AdminCRM: React.FC<AdminCRMProps> = ({
         {/* Vista 2C: Insights de Producción */}
         {crmViewTab === 'insights' && (
           <ProductionInsightsPanel orders={filteredOrders} />
+        )}
+
+        {/* Vista 2D: Nómina Editable de Operadores / Equipo de Planta */}
+        {crmViewTab === 'team' && (
+          <div className="space-y-5">
+            <div className="editorial-panel-firm p-4 space-y-1">
+              <div className="flex items-center gap-2">
+                <UserCog className="w-4 h-4 text-[var(--text-primary)]" />
+                <h3 className="font-display font-bold text-sm text-[var(--text-primary)]">
+                  Nómina de Empleados y Operadores de Planta
+                </h3>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Administra los nombres reales de tu equipo. Esta lista alimenta automáticamente el selector <strong>“Operador en turno”</strong> y se usará para asignar tareas y liquidaciones por etapa.
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmitOperator} className="editorial-card-sm p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                <span className="font-mono font-bold uppercase tracking-wide text-[11px] text-[var(--text-primary)]">
+                  {editingOpId ? 'Editar integrante de la nómina' : 'Agregar nuevo integrante'}
+                </span>
+                {editingOpId && (
+                  <button
+                    type="button"
+                    onClick={resetOperatorForm}
+                    className="editorial-btn editorial-btn-ghost px-2.5 py-1 text-[11px]"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Cancelar edición</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                    Nombre completo *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    placeholder="Ej. Juan Pérez"
+                    value={opName}
+                    onChange={(e) => setOpName(e.target.value)}
+                    className="editorial-input w-full px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                    Cargo / Especialidad *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={160}
+                    placeholder="Ej. Duplicación & Sellado"
+                    value={opRoleTitle}
+                    onChange={(e) => setOpRoleTitle(e.target.value)}
+                    className="editorial-input w-full px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                    Estación principal
+                  </label>
+                  <select
+                    value={opStation}
+                    onChange={(e) => setOpStation(e.target.value as FactoryOperator['station'])}
+                    className="editorial-input w-full px-3 py-2 text-xs"
+                  >
+                    {Object.entries(STATION_LABELS).map(([key, label]) => (
+                      <option key={key} value={key} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
+                    Correo (opcional)
+                  </label>
+                  <input
+                    type="email"
+                    maxLength={160}
+                    placeholder="persona@cronocassette.cl"
+                    value={opEmail}
+                    onChange={(e) => setOpEmail(e.target.value)}
+                    className="editorial-input w-full px-3 py-2 font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={opActive}
+                    onChange={(e) => setOpActive(e.target.checked)}
+                    className="accent-[var(--accent-primary)]"
+                  />
+                  <span>Activo en turnos y asignaciones</span>
+                </label>
+
+                <button
+                  type="submit"
+                  className="editorial-btn editorial-btn-primary px-4 py-2 text-xs"
+                >
+                  {editingOpId ? <Check className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
+                  <span>{editingOpId ? 'Guardar cambios' : 'Agregar a la nómina'}</span>
+                </button>
+              </div>
+            </form>
+
+            <div className="overflow-x-auto editorial-card-sm">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[var(--bg-surface-alt)] border-b border-[var(--border-color)] font-mono text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
+                    <th className="py-2.5 px-3 font-semibold">Nombre / Cargo</th>
+                    <th className="py-2.5 px-3 font-semibold">Estación</th>
+                    <th className="py-2.5 px-3 font-semibold">Correo</th>
+                    <th className="py-2.5 px-3 font-semibold">Estado</th>
+                    <th className="py-2.5 px-3 font-semibold text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {operators.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-[var(--text-muted)]">
+                        No hay operadores cargados. Agrega el primero arriba.
+                      </td>
+                    </tr>
+                  ) : (
+                    operators.map((op) => {
+                      const isActive = op.active !== false;
+                      const isConfirmingDelete = confirmDeleteOpId === op.id;
+
+                      return (
+                        <tr
+                          key={op.id}
+                          className={`hover:bg-[var(--bg-surface-alt)] transition-colors ${!isActive ? 'opacity-65' : ''}`}
+                        >
+                          <td className="py-3 px-3">
+                            <div className="font-bold text-[var(--text-primary)]">{op.name}</div>
+                            <div className="text-[11px] text-[var(--text-secondary)]">{op.roleTitle}</div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <span className="editorial-tag bg-[var(--bg-surface-alt)] text-[var(--text-primary)]">
+                              {STATION_LABELS[op.station] || op.station}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 font-mono text-[var(--text-secondary)]">
+                            {op.email || '—'}
+                          </td>
+                          <td className="py-3 px-3">
+                            <span
+                              className="editorial-tag font-semibold"
+                              style={
+                                isActive
+                                  ? {
+                                      backgroundColor: 'var(--status-ok-bg)',
+                                      borderColor: 'var(--status-ok-border)',
+                                      color: 'var(--status-ok-text)'
+                                    }
+                                  : {
+                                      backgroundColor: 'var(--bg-surface-alt)',
+                                      color: 'var(--text-muted)'
+                                    }
+                              }
+                            >
+                              {isActive ? 'Activo' : 'Inactivo'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditOperator(op)}
+                                className="editorial-btn editorial-btn-ghost px-2.5 py-1 text-[11px]"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Editar</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onToggleOperatorActive(op.id, !isActive)}
+                                className="editorial-btn editorial-btn-ghost px-2.5 py-1 text-[11px]"
+                              >
+                                <span>{isActive ? 'Desactivar' : 'Activar'}</span>
+                              </button>
+                              {isConfirmingDelete ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await onDeleteOperator(op.id);
+                                      setConfirmDeleteOpId(null);
+                                      if (editingOpId === op.id) resetOperatorForm();
+                                    }}
+                                    className="editorial-btn px-2.5 py-1 text-[11px]"
+                                    style={{
+                                      backgroundColor: 'var(--status-danger-bg)',
+                                      borderColor: 'var(--status-danger-border)',
+                                      color: 'var(--status-danger-text)'
+                                    }}
+                                  >
+                                    <span>Confirmar</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteOpId(null)}
+                                    className="editorial-btn editorial-btn-ghost px-2 py-1 text-[11px]"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={operators.length <= 1}
+                                  onClick={() => setConfirmDeleteOpId(op.id)}
+                                  title={operators.length <= 1 ? 'Debe quedar al menos 1 operador en la nómina' : 'Eliminar integrante'}
+                                  className="editorial-btn px-2.5 py-1 text-[11px] disabled:opacity-40"
+                                  style={{
+                                    backgroundColor: 'var(--status-danger-bg)',
+                                    borderColor: 'var(--status-danger-border)',
+                                    color: 'var(--status-danger-text)'
+                                  }}
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Vista: Liquidación Mensual de Operadores y Socios */}
+        {crmViewTab === 'payouts' && (
+          <AdminMonthlyPayoutPanel
+            orders={orders}
+            pricingMatrix={pricingMatrix}
+            compensationConfig={compensationConfig}
+            operators={operators}
+          />
         )}
 
         {/* Vista 3: Roles Administrativos */}

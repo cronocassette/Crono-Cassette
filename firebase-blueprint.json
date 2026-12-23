@@ -91,6 +91,19 @@
       },
       "required": ["cassetteBaseClp", "utilidadMenor50Pct", "utilidadMayorIgual50Pct", "usdToClpRate", "updatedAt"]
     },
+    "CompensationConfig": {
+      "title": "CompensationConfig",
+      "description": "Reglas de pago por etapa, fondo de maquinaria y porcentaje acordado entre socios sobre ganancia neta final (solo administradores).",
+      "type": "object",
+      "properties": {
+        "stages": { "type": "array" },
+        "usePricingDepreciationForMachineFund": { "type": "boolean" },
+        "machineFundFixedClp": { "type": "number" },
+        "partnerShares": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["stages", "usePricingDepreciationForMachineFund", "machineFundFixedClp", "partnerShares", "updatedAt"]
+    },
     "C0Shell": {
       "title": "C0Shell",
       "description": "Modelo físico de carcasa C-0 en inventario del taller.",
@@ -199,6 +212,7 @@
         "factoryNotes": { "type": "string", "maxLength": 1500 },
         "trackingNumber": { "type": "string", "maxLength": 80 },
         "productionLogs": { "type": "array" },
+        "stageAssignments": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -222,6 +236,22 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "orderNumber", "buyerName", "buyerEmail", "totalClp", "items", "createdAt"]
+    },
+    "FactoryOperator": {
+      "title": "FactoryOperator",
+      "description": "Integrante de la nómina de planta de Crono Cassette para asignación de turnos y etapas.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "roleTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "station": { "type": "string", "enum": ["MASTERING", "PREFLIGHT_QC", "DUPLICATION", "PRINT_SHOP", "DISPATCH", "ADMIN_GENERAL"] },
+        "email": { "type": "string", "maxLength": 160 },
+        "active": { "type": "boolean" },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "roleTitle", "station", "email", "active", "updatedAt"]
     }
   },
   "firestore": {
@@ -239,7 +269,7 @@
     },
     "/config/{configId}": {
       "schema": { "$ref": "#/entities/PricingConfig" },
-      "description": "Configuración indexada de costos de producción Excel (configId = 'pricing')."
+      "description": "Configuración de planta: configId = 'pricing' (lectura pública) y configId = 'compensation' (solo administradores)."
     },
     "/c0Shells/{shellId}": {
       "schema": { "$ref": "#/entities/C0Shell" },
@@ -260,6 +290,10 @@
     "/storeOrders/{storeOrderId}": {
       "schema": { "$ref": "#/entities/StoreOrder" },
       "description": "Pedidos pagados de ediciones físicas de la tienda."
+    },
+    "/operators/{operatorId}": {
+      "schema": { "$ref": "#/entities/FactoryOperator" },
+      "description": "Nómina editable de operadores y empleados de planta de Crono Cassette."
     }
   }
 }

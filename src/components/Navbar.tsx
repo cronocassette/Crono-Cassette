@@ -107,19 +107,12 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Barra principal */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-[68px] flex items-center justify-between gap-2 sm:gap-6 min-w-0">
-        {/* Izquierda: Emblema oficial Crono Cassette + Marca */}
+        {/* Izquierda: Marca Crono Cassette */}
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className="flex items-center gap-2.5 sm:gap-3 cursor-pointer min-w-0 shrink select-none text-left group"
+          className="flex items-center cursor-pointer min-w-0 shrink select-none text-left"
         >
-          <div className="w-9 h-9 sm:w-11 sm:h-11 bg-[#EAA81B] border-2 border-[#09090B] shadow-[2px_2px_0px_#09090B] flex items-center justify-center shrink-0 p-1 transition-transform duration-150 group-hover:-translate-x-0.5 group-hover:-translate-y-0.5">
-            <img
-              src="/assets/aistudio/Crono_d685853b.png"
-              alt="Emblema Crono Cassette"
-              className="w-full h-full object-contain brightness-0"
-            />
-          </div>
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="font-mono font-extrabold text-[11px] sm:text-base tracking-[0.01em] sm:tracking-[0.06em] text-[var(--text-primary)] whitespace-nowrap uppercase">

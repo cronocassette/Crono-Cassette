@@ -2,8 +2,7 @@
  * Crono Cassette: Motor de Cotización & Estructura de Costos de Taller (Plantilla Excel CLP)
  * Modela el kit base Cassette CRONO ($4.100 CLP en C-60), horas de procesos internos
  * (Gestión Comercial, Dimensionado Auto vs Manual, Master, Test Sony CCP, Duplicación, Depreciación),
- * externalización Imprenta 1 (Cassette UV/Tampo/Adhesivos/Fajas/Cupones),
- * externalización Imprenta 2 (Carátulas J-Card por paneles + arranques + traslado),
+ * externalización en Imprenta (Cassette UV/Tampo/Adhesivos/Fajas/Cupones + Carátulas J-Card + arranques + traslado),
  * sellado unitario, utilidad por tramo (<50 vs >=50), IVA configurable y conversión USD.
  */
 
@@ -170,7 +169,7 @@ export const DEFAULT_INDEXED_PRICING: IndexedPricingMatrix = {
   depreciacionMaquinasClp: 10000,
   otroTallerClp: 0,
 
-  // 03. Proveedor Imprenta 1 (Cassette & Complementos)
+  // 03. Proveedor Imprenta (Cassette UV/Tampo & Complementos)
   imprentaUvCassetteUnitClp: 700,
   imprentaTampo1UnitClp: 450,
   imprentaTampo2UnitClp: 600,
@@ -180,7 +179,7 @@ export const DEFAULT_INDEXED_PRICING: IndexedPricingMatrix = {
   barcodeStickerUnitClp: 100,
   otroImprenta1LotClp: 0,
 
-  // 04. Proveedor Imprenta 2 (Carátulas J-Card & Traslado)
+  // Carátulas J-Card & Traslado (mismo proveedor Imprenta)
   caratulaPanel1UnitClp: 450,
   caratulaPanel2UnitClp: 700,
   caratulaPanel3UnitClp: 850,
@@ -629,7 +628,7 @@ export function calculateCassetteQuote(
   });
 
   // =========================================================================
-  // BLOQUE 3: PROVEEDOR IMPRENTA 1 (Cassette UV/Tampo & Complementos)
+  // BLOQUE 3: PROVEEDOR IMPRENTA (Cassette UV/Tampo, Extras & Carátulas)
   // =========================================================================
   let imprentaCassetteTotalClp = 0;
 
@@ -645,7 +644,7 @@ export function calculateCassetteQuote(
     items.push({
       id: 'imprenta1-cassette',
       category: 'IMPRENTA_CASSETTE',
-      name: `Imprenta 1: ${formatPrintMethodLabel(input.printMethod)}`,
+      name: `Imprenta: ${formatPrintMethodLabel(input.printMethod)}`,
       unitCostClp: Math.round(printUnitClp * tapeMultiplier),
       totalCostClp: printTotal,
       unitCostUsd: toUsd(printUnitClp * tapeMultiplier),
@@ -660,7 +659,7 @@ export function calculateCassetteQuote(
     items.push({
       id: 'imprenta1-faja-ocard',
       category: 'IMPRENTA_CASSETTE',
-      name: 'Imprenta 1: Faja / Caja Cartón O-Card 350g',
+      name: 'Imprenta: Faja / Caja Cartón O-Card 350g',
       unitCostClp: pricing.fajaCajaCartonUnitClp,
       totalCostClp: oCardTotal,
       unitCostUsd: toUsd(pricing.fajaCajaCartonUnitClp),
@@ -676,7 +675,7 @@ export function calculateCassetteQuote(
     items.push({
       id: 'imprenta1-obi',
       category: 'IMPRENTA_CASSETTE',
-      name: 'Imprenta 1: Faja Obi Vertical Estilo Japonés',
+      name: 'Imprenta: Faja Obi Vertical Estilo Japonés',
       unitCostClp: obiUnit,
       totalCostClp: obiTotal,
       unitCostUsd: toUsd(obiUnit),
@@ -691,7 +690,7 @@ export function calculateCassetteQuote(
     items.push({
       id: 'imprenta1-cupon',
       category: 'IMPRENTA_CASSETTE',
-      name: 'Imprenta 1: Cupón / Tarjeta de Descarga Digital',
+      name: 'Imprenta: Cupón / Tarjeta de Descarga Digital',
       unitCostClp: pricing.cuponDescargaUnitClp,
       totalCostClp: cuponTotal,
       unitCostUsd: toUsd(pricing.cuponDescargaUnitClp),
@@ -706,7 +705,7 @@ export function calculateCassetteQuote(
     items.push({
       id: 'imprenta1-barcode',
       category: 'IMPRENTA_CASSETTE',
-      name: 'Imprenta 1: Stickers Código de Barras EAN-13',
+      name: 'Imprenta: Stickers Código de Barras EAN-13',
       unitCostClp: pricing.barcodeStickerUnitClp,
       totalCostClp: bcTotal,
       unitCostUsd: toUsd(pricing.barcodeStickerUnitClp),
@@ -720,17 +719,17 @@ export function calculateCassetteQuote(
     items.push({
       id: 'imprenta1-otro',
       category: 'IMPRENTA_CASSETTE',
-      name: 'Imprenta 1: Adicional Impresión Lote',
+      name: 'Imprenta: Adicional Impresión Lote',
       unitCostClp: Math.round(pricing.otroImprenta1LotClp / quantity),
       totalCostClp: pricing.otroImprenta1LotClp,
       unitCostUsd: toUsd(pricing.otroImprenta1LotClp / quantity),
       totalCostUsd: toUsd(pricing.otroImprenta1LotClp),
-      description: 'Cargo fijo adicional configurado para proveedor Imprenta 1.'
+      description: 'Cargo fijo adicional configurado para proveedor Imprenta.'
     });
   }
 
   // =========================================================================
-  // BLOQUE 4: PROVEEDOR IMPRENTA 2 (Carátulas J-Card Externalizadas & Traslado)
+  // BLOQUE 3B: CARÁTULAS J-CARD & TRASLADO (MISMO PROVEEDOR IMPRENTA)
   // =========================================================================
   let imprentaCaratulasTotalClp = 0;
 
@@ -768,7 +767,7 @@ export function calculateCassetteQuote(
     items.push({
       id: 'imprenta2-caratulas',
       category: 'IMPRENTA_CARATULAS',
-      name: `Imprenta 2: Carátula J-Card (${formatJCardLabel(input.jCardType)})`,
+      name: `Imprenta: Carátula J-Card (${formatJCardLabel(input.jCardType)})`,
       unitCostClp: Math.round(caratulaPrintTotal / quantity),
       totalCostClp: caratulaPrintTotal,
       unitCostUsd: toUsd(caratulaPrintTotal / quantity),

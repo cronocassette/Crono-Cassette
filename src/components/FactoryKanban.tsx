@@ -8,12 +8,24 @@ import {
   Filter,
   Download,
   BarChart3,
-  Cloud
+  Cloud,
+  Users
 } from 'lucide-react';
-import { OrderStatus, CassetteOrder, UploadedAssetFile } from '../types';
+import {
+  OrderStatus,
+  CassetteOrder,
+  UploadedAssetFile,
+  FactoryOperator,
+  IndexedPricingMatrix,
+  CompensationConfig,
+  OrderStageAssignment
+} from '../types';
 import { FactoryRouteSheetModal } from './FactoryRouteSheetModal';
 import { AdminPreflightQCModal } from './AdminPreflightQCModal';
 import { ProductionInsightsPanel } from './ProductionInsightsPanel';
+import { OrderStageAssignmentModal } from './OrderStageAssignmentModal';
+import { DEFAULT_INDEXED_PRICING } from '../lib/pricingEngine';
+import { DEFAULT_COMPENSATION_CONFIG } from '../lib/compensationEngine';
 import { downloadOrdersCsv } from '../lib/csvExport';
 import { getAdjacentOrderStage } from '../lib/orderProgress';
 import { getAssetDownloadHref, getAssetViewHref } from '../lib/googleDriveStorage';
@@ -25,6 +37,13 @@ interface FactoryKanbanProps {
   onApprovePreflight?: (orderId: string, notes: string) => void;
   onRejectPreflight?: (orderId: string, issues: string[], notes: string) => void;
   onReplaceFileByAdmin?: (orderId: string, assetKey: string, file: UploadedAssetFile) => void;
+  onSaveOrderStageAssignments?: (
+    orderId: string,
+    assignments: OrderStageAssignment[]
+  ) => void | Promise<void>;
+  operators?: FactoryOperator[];
+  pricingMatrix?: IndexedPricingMatrix;
+  compensationConfig?: CompensationConfig;
   activeOperatorName?: string;
 }
 
@@ -48,15 +67,23 @@ export const FactoryKanban: React.FC<FactoryKanbanProps> = ({
   onApprovePreflight,
   onRejectPreflight,
   onReplaceFileByAdmin,
+  onSaveOrderStageAssignments,
+  operators = [],
+  pricingMatrix = DEFAULT_INDEXED_PRICING,
+  compensationConfig = DEFAULT_COMPENSATION_CONFIG,
   activeOperatorName = 'Jefe de Taller Crono'
 }) => {
   const [selectedRouteOrder, setSelectedRouteOrder] = useState<CassetteOrder | null>(null);
   const [preflightReviewOrderId, setPreflightReviewOrderId] = useState<string | null>(null);
+  const [stageAssignOrderId, setStageAssignOrderId] = useState<string | null>(null);
   const [filterPriority, setFilterPriority] = useState<string>('ALL');
   const [activeTab, setActiveTab] = useState<'kanban' | 'catalog' | 'insights'>('kanban');
 
   const preflightReviewOrder = preflightReviewOrderId
     ? orders.find((o) => o.id === preflightReviewOrderId) || null
+    : null;
+  const stageAssignOrder = stageAssignOrderId
+    ? orders.find((o) => o.id === stageAssignOrderId) || null
     : null;
 
   const [catalogItems, setCatalogItems] = useState([
@@ -398,6 +425,21 @@ export const FactoryKanban: React.FC<FactoryKanbanProps> = ({
 
                               <button
                                 type="button"
+                                onClick={() => setStageAssignOrderId(order.id)}
+                                className="editorial-btn editorial-btn-ghost w-full px-2.5 py-1.5 text-[11px]"
+                                title="Asignar operadores y registrar horas reales por etapa"
+                              >
+                                <Users className="w-3.5 h-3.5" />
+                                <span>
+                                  Operadores / Horas
+                                  {order.stageAssignments && order.stageAssignments.length > 0
+                                    ? ` (${order.stageAssignments.filter((a) => a.completed).length}/${order.stageAssignments.length})`
+                                    : ''}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
                                 onClick={() => setSelectedRouteOrder(order)}
                                 className="editorial-btn editorial-btn-ghost w-full px-2.5 py-1.5 text-[11px]"
                                 title="Imprimir Hoja de Ruta de 1 Página"
@@ -529,6 +571,21 @@ export const FactoryKanban: React.FC<FactoryKanbanProps> = ({
           onReplaceFileByAdmin={(orderId, assetKey, file) => {
             if (onReplaceFileByAdmin) {
               onReplaceFileByAdmin(orderId, assetKey, file);
+            }
+          }}
+        />
+      )}
+
+      {stageAssignOrder && (
+        <OrderStageAssignmentModal
+          order={stageAssignOrder}
+          pricingMatrix={pricingMatrix}
+          compensationConfig={compensationConfig}
+          operators={operators}
+          onClose={() => setStageAssignOrderId(null)}
+          onSave={async (orderId, assignments) => {
+            if (onSaveOrderStageAssignments) {
+              await onSaveOrderStageAssignments(orderId, assignments);
             }
           }}
         />

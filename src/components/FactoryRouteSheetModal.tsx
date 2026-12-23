@@ -181,12 +181,12 @@ export const FactoryRouteSheetModal: React.FC<FactoryRouteSheetModalProps> = ({
                 <div className="text-[10px] text-neutral-600 mt-0.5">Cinta guía: {order.config.leaderTapeColor}</div>
               </div>
               <div className="p-2.5">
-                <span className="text-neutral-600 text-[10px] block uppercase">Imprenta 1 (Cassette)</span>
+                <span className="text-neutral-600 text-[10px] block uppercase">Imprenta (Cassette)</span>
                 <strong>{formatPrintMethodLabel(order.config.printMethod)}</strong>
                 <div className="text-[10px] text-neutral-600 mt-0.5">Lados A y B</div>
               </div>
               <div className="p-2.5">
-                <span className="text-neutral-600 text-[10px] block uppercase">Imprenta 2 (Carátula)</span>
+                <span className="text-neutral-600 text-[10px] block uppercase">Imprenta (Carátula)</span>
                 <strong>{formatJCardLabel(order.config.jCardType)}</strong>
                 <div className="text-[10px] text-neutral-600 mt-0.5">
                   {order.config.polyShrinkwrapped ? 'Sellado Celofán' : 'Sin celofán'}
@@ -216,7 +216,7 @@ export const FactoryRouteSheetModal: React.FC<FactoryRouteSheetModalProps> = ({
                     <td className="p-2 border-r border-neutral-300 font-bold tabular-nums">01</td>
                     <td className="p-2 border-r border-neutral-300">Preflight Audio y Verificación Gráfica PDF (300 DPI)</td>
                     <td className="p-2 border-r border-neutral-300 text-[#15803D] font-bold">[ OK ]</td>
-                    <td className="p-2 border-r border-neutral-300">C. SOTO</td>
+                    <td className="p-2 border-r border-neutral-300">____________</td>
                     <td className="p-2 text-neutral-600 tabular-nums">{new Date(order.createdAt).toLocaleDateString('es-CL')}</td>
                   </tr>
                   <tr>
@@ -225,7 +225,7 @@ export const FactoryRouteSheetModal: React.FC<FactoryRouteSheetModalProps> = ({
                       Dimensionado Pancake y Carga C-{order.quote.bracketedCLength} en Carcasa C-0
                     </td>
                     <td className="p-2 border-r border-neutral-300 font-bold text-[#B45309]">[ EN PROCESO ]</td>
-                    <td className="p-2 border-r border-neutral-300">R. MORALES</td>
+                    <td className="p-2 border-r border-neutral-300">____________</td>
                     <td className="p-2 text-neutral-600">PENDIENTE</td>
                   </tr>
                   <tr>
@@ -237,14 +237,14 @@ export const FactoryRouteSheetModal: React.FC<FactoryRouteSheetModalProps> = ({
                   </tr>
                   <tr>
                     <td className="p-2 border-r border-neutral-300 font-bold tabular-nums">04</td>
-                    <td className="p-2 border-r border-neutral-300">Proveedor Imprenta 1: Impresión UV / Tampografía / Adhesivos</td>
+                    <td className="p-2 border-r border-neutral-300">Proveedor Imprenta: Impresión UV / Tampografía / Adhesivos y Carátulas J-Card</td>
                     <td className="p-2 border-r border-neutral-300 text-neutral-500">[ PENDIENTE ]</td>
                     <td className="p-2 border-r border-neutral-300">____________</td>
                     <td className="p-2 text-neutral-600">____________</td>
                   </tr>
                   <tr>
                     <td className="p-2 border-r border-neutral-300 font-bold tabular-nums">05</td>
-                    <td className="p-2 border-r border-neutral-300">Proveedor Imprenta 2: Carátula J-Card, Ensamble Norelco y Sellado</td>
+                    <td className="p-2 border-r border-neutral-300">Ensamble en Caja Norelco, Inserción de Carátula y Sellado</td>
                     <td className="p-2 border-r border-neutral-300 text-neutral-500">[ PENDIENTE ]</td>
                     <td className="p-2 border-r border-neutral-300">____________</td>
                     <td className="p-2 text-neutral-600">____________</td>
