@@ -48,4 +48,8 @@ test('mapStorageErrorToSpanish traduce errores conocidos de Firebase Storage', (
     mapStorageErrorToSpanish({ code: 'storage/quota-exceeded' }),
     /enlace externo/i
   );
+  assert.match(
+    mapStorageErrorToSpanish({ code: 'storage/bucket-not-found' }),
+    /bucket-not-found/i
+  );
 });

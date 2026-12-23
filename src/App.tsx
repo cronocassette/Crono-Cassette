@@ -455,44 +455,58 @@ export default function App() {
         return;
       }
 
-      try {
-        const emailLower = (fbUser.email || '').trim().toLowerCase();
-        const isBootstrap = emailLower === BOOTSTRAP_ADMIN_EMAIL;
+      const emailLower = (fbUser.email || '').trim().toLowerCase();
+      const isBootstrap = emailLower === BOOTSTRAP_ADMIN_EMAIL;
+      const safeAvatar =
+        fbUser.photoURL && fbUser.photoURL.length <= 500 ? fbUser.photoURL : undefined;
+      const fallbackName = (fbUser.displayName || emailLower.split('@')[0] || 'Usuario Crono')
+        .trim()
+        .slice(0, 120) || 'Usuario Crono';
+      const fallbackEmail = (fbUser.email || '').trim().slice(0, 160);
 
-        let isAdminUser = isBootstrap;
-        if (!isAdminUser) {
-          try {
-            const [adminDoc, adminEmailDoc] = await Promise.all([
-              getDoc(doc(db, 'admins', fbUser.uid)),
-              emailLower ? getDoc(doc(db, 'adminEmails', emailLower)) : Promise.resolve(null)
-            ]);
-            isAdminUser = adminDoc.exists() || Boolean(adminEmailDoc && adminEmailDoc.exists());
-          } catch {
-            isAdminUser = false;
-          }
+      let isAdminUser = isBootstrap;
+      if (!isAdminUser) {
+        try {
+          const [adminDoc, adminEmailDoc] = await Promise.all([
+            getDoc(doc(db, 'admins', fbUser.uid)),
+            emailLower ? getDoc(doc(db, 'adminEmails', emailLower)) : Promise.resolve(null)
+          ]);
+          isAdminUser = adminDoc.exists() || Boolean(adminEmailDoc && adminEmailDoc.exists());
+        } catch {
+          isAdminUser = false;
         }
+      }
 
+      let finalProfile: UserProfile = {
+        id: fbUser.uid,
+        email: fallbackEmail,
+        name: fallbackName,
+        role: isAdminUser ? 'ADMIN' : 'CLIENT',
+        avatar: safeAvatar
+      };
+
+      // Mostrar sesión iniciada de inmediato en la interfaz (evita quedar "desconectado" si Firestore falla)
+      setCurrentUser(finalProfile);
+
+      try {
         const userDocRef = doc(db, 'users', fbUser.uid);
         const existingUserSnap = await getDoc(userDocRef);
-        let finalProfile: UserProfile;
 
         if (!existingUserSnap.exists()) {
-          const createdRole = isAdminUser ? 'ADMIN' : 'CLIENT';
-          finalProfile = {
-            id: fbUser.uid,
-            email: fbUser.email || '',
-            name: fbUser.displayName || emailLower.split('@')[0] || 'Usuario Crono',
-            role: createdRole,
-            avatar: fbUser.photoURL || undefined
-          };
-          await setDoc(
-            userDocRef,
-            stripUndefined({
-              ...finalProfile,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp()
-            })
-          );
+          if (fallbackEmail.length >= 3) {
+            await setDoc(
+              userDocRef,
+              stripUndefined({
+                id: fbUser.uid,
+                email: fallbackEmail,
+                name: fallbackName,
+                role: isAdminUser ? 'ADMIN' : 'CLIENT',
+                avatar: safeAvatar,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp()
+              })
+            );
+          }
         } else {
           const existing = existingUserSnap.data() as UserProfile;
           const resolvedRole: 'ADMIN' | 'CLIENT' = isAdminUser
@@ -500,33 +514,53 @@ export default function App() {
             : existing.role === 'ADMIN'
               ? 'ADMIN'
               : 'CLIENT';
+          const mergedName = (existing.name || fallbackName).trim().slice(0, 120) || 'Usuario Crono';
+          const mergedAvatar = safeAvatar || (existing.avatar && existing.avatar.length <= 500 ? existing.avatar : undefined);
+
           finalProfile = {
             ...existing,
             id: fbUser.uid,
-            email: existing.email || fbUser.email || '',
-            name: existing.name || fbUser.displayName || 'Usuario Crono',
+            email: (existing.email || fallbackEmail).slice(0, 160),
+            name: mergedName,
             role: resolvedRole,
-            avatar: fbUser.photoURL || existing.avatar
+            avatar: mergedAvatar
           };
-          await updateDoc(
-            userDocRef,
-            stripUndefined({
-              name: finalProfile.name,
-              avatar: finalProfile.avatar,
-              ...(isAdminUser ? { role: 'ADMIN' } : {}),
-              updatedAt: serverTimestamp()
-            })
-          );
-        }
 
-        // Si es el propietario / admin inicial, asegurar su registro en /admins y datos base si faltan
-        if (isAdminUser) {
+          const needsProfileUpdate =
+            mergedName !== existing.name ||
+            (mergedAvatar && mergedAvatar !== existing.avatar) ||
+            (isAdminUser && existing.role !== 'ADMIN');
+
+          if (needsProfileUpdate) {
+            await updateDoc(
+              userDocRef,
+              stripUndefined({
+                name: mergedName,
+                avatar: mergedAvatar,
+                ...(isAdminUser ? { role: 'ADMIN' } : {}),
+                updatedAt: serverTimestamp()
+              })
+            );
+          }
+        }
+      } catch (profileErr) {
+        const code = (profileErr as { code?: string })?.code || 'firestore-error';
+        logCronoDebug(`Error sincronizando perfil en users/${fbUser.uid}`, profileErr);
+        showToast(
+          `Sesión conectada, pero no se pudo sincronizar tu perfil en Firestore (${code}).`,
+          'error'
+        );
+      }
+
+      // Si es el propietario / admin inicial, asegurar su registro en /admins y datos base si faltan
+      if (isAdminUser) {
+        try {
           const adminSnap = await getDoc(doc(db, 'admins', fbUser.uid));
           if (!adminSnap.exists()) {
             await setDoc(doc(db, 'admins', fbUser.uid), {
               uid: fbUser.uid,
               email: emailLower,
-              name: finalProfile.name,
+              name: finalProfile.name.slice(0, 120),
               createdAt: serverTimestamp()
             });
           }
@@ -541,83 +575,82 @@ export default function App() {
               });
             }
           }
+        } catch (adminErr) {
+          logCronoDebug('Error asegurando documento admin en Firestore', adminErr);
+        }
 
-          if (!seededRef.current) {
-            seededRef.current = true;
-            try {
-              const pricingSnap = await getDoc(doc(db, 'config', 'pricing'));
-              if (!pricingSnap.exists()) {
-                await setDoc(doc(db, 'config', 'pricing'), {
-                  ...pickPricingConfigPayload(DEFAULT_INDEXED_PRICING),
-                  updatedAt: serverTimestamp()
-                });
-              }
-
-              // Verificar si la colección c0Shells tiene un ítem base
-              const firstShellSnap = await getDoc(doc(db, 'c0Shells', DEFAULT_C0_SHELLS[0].id));
-              if (!firstShellSnap.exists()) {
-                await Promise.all(
-                  DEFAULT_C0_SHELLS.map((shell) =>
-                    setDoc(doc(db, 'c0Shells', shell.id), {
-                      ...sanitizeC0ShellPayload(shell),
-                      updatedAt: serverTimestamp()
-                    })
-                  )
-                );
-              }
-
-              const firstRelSnap = await getDoc(doc(db, 'releases', DEFAULT_RELEASES[0].id));
-              if (!firstRelSnap.exists()) {
-                await Promise.all(
-                  DEFAULT_RELEASES.map((rel) =>
-                    setDoc(doc(db, 'releases', rel.id), {
-                      ...sanitizeReleasePayload(rel),
-                      updatedAt: serverTimestamp()
-                    })
-                  )
-                );
-              }
-
-              const firstOpSnap = await getDoc(doc(db, 'operators', FACTORY_OPERATORS[0].id));
-              if (!firstOpSnap.exists()) {
-                await Promise.all(
-                  FACTORY_OPERATORS.map((op) =>
-                    setDoc(doc(db, 'operators', op.id), {
-                      ...sanitizeOperatorPayload(op),
-                      updatedAt: serverTimestamp()
-                    })
-                  )
-                );
-              }
-
-              const compSnap = await getDoc(doc(db, 'config', 'compensation'));
-              if (!compSnap.exists()) {
-                await setDoc(doc(db, 'config', 'compensation'), {
-                  ...DEFAULT_COMPENSATION_CONFIG,
-                  updatedAt: serverTimestamp()
-                });
-              }
-            } catch (seedErr) {
-              console.warn('No se requirió sembrado inicial:', seedErr);
+        if (!seededRef.current) {
+          seededRef.current = true;
+          try {
+            const pricingSnap = await getDoc(doc(db, 'config', 'pricing'));
+            if (!pricingSnap.exists()) {
+              await setDoc(doc(db, 'config', 'pricing'), {
+                ...pickPricingConfigPayload(DEFAULT_INDEXED_PRICING),
+                updatedAt: serverTimestamp()
+              });
             }
+
+            // Verificar si la colección c0Shells tiene un ítem base
+            const firstShellSnap = await getDoc(doc(db, 'c0Shells', DEFAULT_C0_SHELLS[0].id));
+            if (!firstShellSnap.exists()) {
+              await Promise.all(
+                DEFAULT_C0_SHELLS.map((shell) =>
+                  setDoc(doc(db, 'c0Shells', shell.id), {
+                    ...sanitizeC0ShellPayload(shell),
+                    updatedAt: serverTimestamp()
+                  })
+                )
+              );
+            }
+
+            const firstRelSnap = await getDoc(doc(db, 'releases', DEFAULT_RELEASES[0].id));
+            if (!firstRelSnap.exists()) {
+              await Promise.all(
+                DEFAULT_RELEASES.map((rel) =>
+                  setDoc(doc(db, 'releases', rel.id), {
+                    ...sanitizeReleasePayload(rel),
+                    updatedAt: serverTimestamp()
+                  })
+                )
+              );
+            }
+
+            const firstOpSnap = await getDoc(doc(db, 'operators', FACTORY_OPERATORS[0].id));
+            if (!firstOpSnap.exists()) {
+              await Promise.all(
+                FACTORY_OPERATORS.map((op) =>
+                  setDoc(doc(db, 'operators', op.id), {
+                    ...sanitizeOperatorPayload(op),
+                    updatedAt: serverTimestamp()
+                  })
+                )
+              );
+            }
+
+            const compSnap = await getDoc(doc(db, 'config', 'compensation'));
+            if (!compSnap.exists()) {
+              await setDoc(doc(db, 'config', 'compensation'), {
+                ...DEFAULT_COMPENSATION_CONFIG,
+                updatedAt: serverTimestamp()
+              });
+            }
+          } catch (seedErr) {
+            console.warn('No se requirió sembrado inicial:', seedErr);
           }
         }
+      }
 
-        setCurrentUser(finalProfile);
-        setIsAuthReady(true);
+      setCurrentUser(finalProfile);
+      setIsAuthReady(true);
 
-        if (pendingViewAfterAuth) {
-          if (pendingViewAfterAuth.startsWith('admin-') && finalProfile.role !== 'ADMIN') {
-            setCurrentView('dashboard');
-            showToast('Tu cuenta no tiene permisos de operador administrador.', 'error');
-          } else {
-            setCurrentView(pendingViewAfterAuth);
-          }
-          setPendingViewAfterAuth(null);
+      if (pendingViewAfterAuth) {
+        if (pendingViewAfterAuth.startsWith('admin-') && finalProfile.role !== 'ADMIN') {
+          setCurrentView('dashboard');
+          showToast('Tu cuenta no tiene permisos de operador administrador.', 'error');
+        } else {
+          setCurrentView(pendingViewAfterAuth);
         }
-      } catch (err) {
-        logCronoDebug('Error sincronizando sesión con Firebase Auth/Firestore', err);
-        setIsAuthReady(true);
+        setPendingViewAfterAuth(null);
       }
     }, (authErr) => {
       logCronoDebug('Error en el observador onAuthStateChanged de Firebase Auth', authErr);

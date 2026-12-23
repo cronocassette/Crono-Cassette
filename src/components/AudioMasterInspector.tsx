@@ -427,18 +427,18 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
               <span className="shrink-0 tabular-nums">{formatFileSize(data.fileSize)}</span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 bg-[var(--bg-surface-alt)] p-2 rounded-[var(--radius-control)] border border-[var(--border-subtle)] text-[11px] font-mono tabular-nums">
-              <div>
-                <span className="text-[var(--text-muted)] text-[10px] block">Frecuencia</span>
-                {(data.sampleRate / 1000).toFixed(1)} kHz
+            <div className="grid grid-cols-3 gap-1.5 bg-[var(--bg-surface-alt)] p-2 rounded-[var(--radius-control)] border border-[var(--border-subtle)] text-[11px] font-mono tabular-nums">
+              <div className="min-w-0">
+                <span className="text-[var(--text-muted)] text-[9px] uppercase block truncate">Frec.</span>
+                <span className="block truncate">{(data.sampleRate / 1000).toFixed(1)} kHz</span>
               </div>
-              <div>
-                <span className="text-[var(--text-muted)] text-[10px] block">Profundidad</span>
-                {data.bitDepth}-bit
+              <div className="min-w-0">
+                <span className="text-[var(--text-muted)] text-[9px] uppercase block truncate">Bits</span>
+                <span className="block truncate">{data.bitDepth}-bit</span>
               </div>
-              <div>
-                <span className="text-[var(--text-muted)] text-[10px] block">Canales</span>
-                {data.channels === 2 ? 'Estéreo' : 'Mono'}
+              <div className="min-w-0">
+                <span className="text-[var(--text-muted)] text-[9px] uppercase block truncate">Canales</span>
+                <span className="block truncate">{data.channels === 2 ? 'Estéreo' : 'Mono'}</span>
               </div>
             </div>
 

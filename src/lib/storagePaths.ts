@@ -31,9 +31,11 @@ export function mapStorageErrorToSpanish(error: unknown): string {
   const code = (error as { code?: string })?.code || '';
   switch (code) {
     case 'storage/unauthenticated':
-      return 'Inicia sesión con tu cuenta para subir archivos de forma segura.';
+      return 'Inicia sesión con tu cuenta para subir archivos de forma segura (storage/unauthenticated).';
     case 'storage/unauthorized':
-      return 'No tienes permiso para subir a esta carpeta. Verifica que iniciaste sesión y que Firebase Storage esté habilitado.';
+      return 'No tienes permiso para subir archivos. Publica las reglas de Storage en Firebase Console → Storage → Reglas (storage/unauthorized).';
+    case 'storage/bucket-not-found':
+      return 'El bucket de Firebase Storage no está activo o no coincide con el configurado en el proyecto (storage/bucket-not-found).';
     case 'storage/canceled':
       return 'La subida del archivo fue cancelada.';
     case 'storage/quota-exceeded':
@@ -44,8 +46,10 @@ export function mapStorageErrorToSpanish(error: unknown): string {
       return 'El archivo seleccionado no es válido para subir.';
     default:
       if (error instanceof Error && error.message) {
-        return error.message;
+        return code ? `${error.message} (${code})` : error.message;
       }
-      return 'No se pudo subir el archivo al almacenamiento en la nube.';
+      return code
+        ? `No se pudo subir el archivo al almacenamiento en la nube (${code}).`
+        : 'No se pudo subir el archivo al almacenamiento en la nube.';
   }
 }
