@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildAttachmentContentDisposition,
   buildStorageObjectPath,
+  extractStoragePathFromDownloadUrl,
   mapStorageErrorToSpanish
 } from './storagePaths';
 
@@ -52,4 +54,20 @@ test('mapStorageErrorToSpanish traduce errores conocidos de Firebase Storage', (
     mapStorageErrorToSpanish({ code: 'storage/bucket-not-found' }),
     /bucket-not-found/i
   );
+});
+
+test('buildAttachmentContentDisposition fuerza descarga segura y limpia caracteres peligrosos', () => {
+  const header = buildAttachmentContentDisposition('Canción "Final"\r\nLado A.wav');
+  assert.equal(header.startsWith('attachment; filename="'), true);
+  assert.equal(header.includes('\r'), false);
+  assert.equal(header.includes('\n'), false);
+  assert.match(header, /filename\*=UTF-8''/);
+  assert.match(header, /Cancion/);
+});
+
+test('extractStoragePathFromDownloadUrl extrae la ruta interna solo de Firebase Storage', () => {
+  const url =
+    'https://firebasestorage.googleapis.com/v0/b/crono-web-2423c.firebasestorage.app/o/projects%2Fuid123%2FCRONO-088%2Fmaster.wav?alt=media&token=abc';
+  assert.equal(extractStoragePathFromDownloadUrl(url), 'projects/uid123/CRONO-088/master.wav');
+  assert.equal(extractStoragePathFromDownloadUrl('https://evil.example.com/file.wav'), null);
 });

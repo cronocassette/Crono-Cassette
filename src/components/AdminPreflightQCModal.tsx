@@ -23,7 +23,11 @@ import {
   getAssetViewHref,
   validateProjectFile
 } from '../lib/googleDriveStorage';
-import { MAX_FIREBASE_FILE_BYTES, uploadFileToFirebaseStorage } from '../lib/firebaseAssetStorage';
+import {
+  MAX_FIREBASE_FILE_BYTES,
+  triggerDirectAssetDownload,
+  uploadFileToFirebaseStorage
+} from '../lib/firebaseAssetStorage';
 
 interface AdminPreflightQCModalProps {
   order: CassetteOrder;
@@ -46,6 +50,7 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
   const [detectedIssues, setDetectedIssues] = useState<string[]>(order.preflightReview?.issues || []);
   const [newIssueInput, setNewIssueInput] = useState('');
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
+  const [downloadingHref, setDownloadingHref] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [pendingAdminUpload, setPendingAdminUpload] = useState<{
@@ -214,19 +219,25 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
       );
     }
 
+    const isDownloading = Boolean(downloadHref && downloadingHref === downloadHref);
+
     return (
       <div className="flex flex-wrap items-center gap-2 pt-0.5">
         {downloadHref && (
-          <a
-            href={downloadHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            download={asset.name || fallbackFileName}
+          <button
+            type="button"
+            disabled={isDownloading}
+            onClick={() => {
+              setDownloadingHref(downloadHref);
+              void triggerDirectAssetDownload(asset, fallbackFileName).finally(() => {
+                setDownloadingHref((prev) => (prev === downloadHref ? null : prev));
+              });
+            }}
             className="editorial-btn editorial-btn-primary px-2.5 py-1 text-[11px]"
           >
             <Download className="w-3 h-3" />
-            <span>Descargar</span>
-          </a>
+            <span>{isDownloading ? 'Descargando...' : 'Descargar'}</span>
+          </button>
         )}
         {viewHref && (
           <a

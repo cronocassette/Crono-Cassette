@@ -19,7 +19,11 @@ import {
   getAssetViewHref,
   validateProjectFile
 } from '../lib/googleDriveStorage';
-import { MAX_FIREBASE_FILE_BYTES, uploadFileToFirebaseStorage } from '../lib/firebaseAssetStorage';
+import {
+  MAX_FIREBASE_FILE_BYTES,
+  triggerDirectAssetDownload,
+  uploadFileToFirebaseStorage
+} from '../lib/firebaseAssetStorage';
 
 interface AudioMasterInspectorProps {
   onAudioAnalyzed: (side: 'A' | 'B', data: AudioInspectionData, uploadedAsset?: UploadedAssetFile) => void;
@@ -454,17 +458,15 @@ export const AudioMasterInspector: React.FC<AudioMasterInspectorProps> = ({
 
             {isInCloud && (
               <div className="flex items-center gap-3 text-[11px] font-mono">
-                {downloadHref && (
-                  <a
-                    href={downloadHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    download={data.fileName}
-                    className="inline-flex items-center gap-1 font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:opacity-80"
+                {downloadHref && asset && (
+                  <button
+                    type="button"
+                    onClick={() => void triggerDirectAssetDownload(asset, data.fileName)}
+                    className="inline-flex items-center gap-1 font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:opacity-80 cursor-pointer"
                   >
                     <Download className="w-3 h-3" />
                     <span>Descargar audio</span>
-                  </a>
+                  </button>
                 )}
                 {viewHref && viewHref !== downloadHref && (
                   <a

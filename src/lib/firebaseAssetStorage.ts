@@ -1,14 +1,22 @@
-import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytesResumable, getDownloadURL, updateMetadata } from 'firebase/storage';
 import { storage } from '../firebase';
 import { UploadedAssetFile } from '../types';
-import { sanitizeDriveSegment } from './googleDriveStorage';
+import { getAssetDownloadHref, sanitizeDriveSegment } from './googleDriveStorage';
 import {
+  buildAttachmentContentDisposition,
   buildStorageObjectPath,
+  extractStoragePathFromDownloadUrl,
   mapStorageErrorToSpanish,
   MAX_FIREBASE_FILE_BYTES
 } from './storagePaths';
 
-export { buildStorageObjectPath, mapStorageErrorToSpanish, MAX_FIREBASE_FILE_BYTES };
+export {
+  buildAttachmentContentDisposition,
+  buildStorageObjectPath,
+  extractStoragePathFromDownloadUrl,
+  mapStorageErrorToSpanish,
+  MAX_FIREBASE_FILE_BYTES
+};
 
 export interface UploadToFirebaseStorageParams {
   file: File;
@@ -64,6 +72,7 @@ export async function uploadFileToFirebaseStorage(
   const downloadUrl = await new Promise<string>((resolve, reject) => {
     const task = uploadBytesResumable(fileRef, file, {
       contentType,
+      contentDisposition: buildAttachmentContentDisposition(file.name),
       customMetadata: {
         slotPrefix: sanitizeDriveSegment(slotPrefix, 'ARCHIVO'),
         catalogNumber: sanitizeDriveSegment(catalogNumber || '', 'CRONO'),
@@ -112,4 +121,47 @@ export async function uploadFileToFirebaseStorage(
     uploadedBy,
     version
   };
+}
+
+/**
+ * Fuerza descarga directa sin abrir reproductor/pestaña nueva en el navegador.
+ * Para archivos existentes en Firebase Storage, actualiza su cabecera contentDisposition
+ * a "attachment" antes de iniciar la descarga.
+ */
+export async function triggerDirectAssetDownload(
+  asset: UploadedAssetFile,
+  fallbackFileName = 'archivo'
+): Promise<void> {
+  const fileName = (asset.name || fallbackFileName).trim() || fallbackFileName;
+  const href = getAssetDownloadHref(asset);
+  if (!href) return;
+
+  const storagePath =
+    asset.storagePath ||
+    extractStoragePathFromDownloadUrl(asset.url) ||
+    extractStoragePathFromDownloadUrl(href);
+
+  const isFirebaseFile =
+    asset.storageProvider === 'FIREBASE_STORAGE' || Boolean(storagePath);
+
+  if (isFirebaseFile && storagePath) {
+    try {
+      await updateMetadata(ref(storage, storagePath), {
+        contentDisposition: buildAttachmentContentDisposition(fileName)
+      });
+    } catch {
+      // Si el usuario no tiene permiso de update (ej. enlace público antiguo), continuar con la descarga
+    }
+  }
+
+  const anchor = document.createElement('a');
+  anchor.href = href;
+  anchor.download = fileName;
+  anchor.rel = 'noopener noreferrer';
+  if (!isFirebaseFile) {
+    anchor.target = '_blank';
+  }
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
 }

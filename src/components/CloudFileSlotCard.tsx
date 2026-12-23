@@ -20,7 +20,11 @@ import {
   getAssetViewHref,
   validateProjectFile
 } from '../lib/googleDriveStorage';
-import { MAX_FIREBASE_FILE_BYTES, uploadFileToFirebaseStorage } from '../lib/firebaseAssetStorage';
+import {
+  MAX_FIREBASE_FILE_BYTES,
+  triggerDirectAssetDownload,
+  uploadFileToFirebaseStorage
+} from '../lib/firebaseAssetStorage';
 
 interface CloudFileSlotCardProps {
   slotPrefix: string;
@@ -297,16 +301,14 @@ export const CloudFileSlotCard: React.FC<CloudFileSlotCardProps> = ({
           {hasCloudUrl && (
             <div className="flex items-center gap-2 text-[11px]">
               {downloadHref && (
-                <a
-                  href={downloadHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  download={asset.name}
-                  className="inline-flex items-center gap-1 font-mono font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:opacity-80"
+                <button
+                  type="button"
+                  onClick={() => void triggerDirectAssetDownload(asset, asset.name)}
+                  className="inline-flex items-center gap-1 font-mono font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:opacity-80 cursor-pointer"
                 >
                   <Download className="w-3 h-3" />
                   <span>Descargar</span>
-                </a>
+                </button>
               )}
               {viewHref && viewHref !== downloadHref && (
                 <a

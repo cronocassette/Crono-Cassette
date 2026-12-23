@@ -53,3 +53,36 @@ export function mapStorageErrorToSpanish(error: unknown): string {
         : 'No se pudo subir el archivo al almacenamiento en la nube.';
   }
 }
+
+/**
+ * Genera una cabecera Content-Disposition segura (RFC 5987) para forzar descarga directa
+ * sin abrir el reproductor de audio/PDF del navegador.
+ */
+export function buildAttachmentContentDisposition(rawFileName: string): string {
+  const cleaned = (rawFileName || 'archivo')
+    .replace(/[\r\n"\\]/g, '_')
+    .trim() || 'archivo';
+  const asciiFallback = cleaned
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7E]/g, '_')
+    .slice(0, 120) || 'archivo';
+  const utf8Encoded = encodeURIComponent(cleaned.slice(0, 160));
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`;
+}
+
+/**
+ * Extrae la ruta interna de un objeto de Firebase Storage a partir de su downloadURL si falta storagePath.
+ */
+export function extractStoragePathFromDownloadUrl(rawUrl?: string): string | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.hostname !== 'firebasestorage.googleapis.com') return null;
+    const match = parsed.pathname.match(/\/v0\/b\/[^/]+\/o\/(.+)$/);
+    if (!match?.[1]) return null;
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
