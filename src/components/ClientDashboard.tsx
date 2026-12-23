@@ -13,7 +13,11 @@ import {
   AlertTriangle,
   Layers,
   ArrowRight,
-  Cloud
+  Cloud,
+  UserCheck,
+  ReceiptText,
+  ExternalLink,
+  BellRing
 } from 'lucide-react';
 import {
   CassetteOrder,
@@ -22,7 +26,8 @@ import {
   SavedQuote,
   IndexedPricingMatrix,
   ProjectAssetPackage,
-  UploadedAssetFile
+  UploadedAssetFile,
+  UserProfile
 } from '../types';
 import { formatPrintMethodLabel, formatJCardLabel } from '../lib/pricingEngine';
 import { KANBAN_STAGES } from './FactoryKanban';
@@ -30,11 +35,20 @@ import { FactoryRouteSheetModal } from './FactoryRouteSheetModal';
 import { ArtworkPreflightModal } from './ArtworkPreflightModal';
 import { ProductionMetricsCard } from './ProductionMetricsCard';
 import { ProjectFilesModal } from './ProjectFilesModal';
+import { ClientProfilePanel } from './ClientProfilePanel';
 import { getAssetDownloadHref, getAssetViewHref } from '../lib/googleDriveStorage';
+import {
+  formatTaxDocKindLabel,
+  formatTaxDocStageLabel,
+  isProfileBillingComplete,
+  sanitizeHttpsUrl
+} from '../lib/taxDocuments';
 
 interface ClientDashboardProps {
   orders: CassetteOrder[];
   savedQuotes: SavedQuote[];
+  currentUser?: UserProfile | null;
+  onUpdateUserProfile?: (patch: Partial<UserProfile>) => Promise<void> | void;
   onNewProject: () => void;
   onOpenPaymentModal: (order: CassetteOrder) => void;
   onApproveProof: (orderId: string, proof: DigitalProofData) => void;
@@ -51,6 +65,8 @@ interface ClientDashboardProps {
 export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   orders,
   savedQuotes,
+  currentUser,
+  onUpdateUserProfile,
   onNewProject,
   onOpenPaymentModal,
   onApproveProof,
@@ -62,7 +78,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   onUpdateOrderAsset,
   onNotify
 }) => {
-  const [activeTab, setActiveTab] = useState<'quotes' | 'orders'>(
+  const [activeTab, setActiveTab] = useState<'quotes' | 'orders' | 'profile'>(
     savedQuotes.length > 0 ? 'quotes' : 'orders'
   );
   const [selectedRouteOrder, setSelectedRouteOrder] = useState<CassetteOrder | null>(null);
@@ -70,6 +86,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [filesTarget, setFilesTarget] = useState<{ kind: 'quote' | 'order'; id: string } | null>(null);
   const [copiedSerial, setCopiedSerial] = useState<string | null>(null);
   const [deletingQuoteId, setDeletingQuoteId] = useState<string | null>(null);
+
+  const balanceDueOrders = orders.filter(
+    (order) => order.status === 'QA_PASSED_AWAITING_BALANCE' && !order.balancePaid
+  );
+  const profileComplete = isProfileBillingComplete(currentUser);
 
   const activeFilesQuote =
     filesTarget?.kind === 'quote' ? savedQuotes.find((q) => q.id === filesTarget.id) || null : null;
@@ -113,6 +134,58 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         </button>
       </div>
 
+      {/* Alerta destacada cuando hay órdenes terminadas esperando saldo final 50% */}
+      {balanceDueOrders.length > 0 && (
+        <div
+          className="editorial-card p-5 space-y-3 border-2"
+          style={{
+            backgroundColor: 'var(--status-warn-bg)',
+            borderColor: 'var(--status-warn-border)'
+          }}
+        >
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono uppercase tracking-[0.12em] font-bold text-[var(--status-warn-text)]">
+            <BellRing className="w-4 h-4 shrink-0" />
+            <span>
+              {balanceDueOrders.length === 1
+                ? '¡Tu edición está terminada! — Saldo 50% pendiente'
+                : `Tienes ${balanceDueOrders.length} ediciones terminadas esperando saldo final 50%`}
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {balanceDueOrders.map((order) => (
+              <div
+                key={order.id}
+                className="bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-[var(--radius-control)] p-4 flex flex-wrap items-center justify-between gap-4"
+              >
+                <div className="space-y-0.5">
+                  <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                    <strong className="text-[var(--text-primary)]">{order.orderNumber}</strong> · {order.config.quantity} cassettes · Control de calidad aprobado
+                  </div>
+                  <div className="font-display font-bold text-base text-[var(--text-primary)]">
+                    {order.artistName} — {order.projectTitle}
+                  </div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    Una vez pagado el saldo final, preparamos tu despacho inmediato.
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenPaymentModal(order)}
+                  className="editorial-btn editorial-btn-primary px-5 py-2.5 text-xs whitespace-nowrap"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>
+                    Pagar saldo 50% (${order.quote.balanceDueAmountClp.toLocaleString('es-CL')} CLP)
+                  </span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Tarjeta de Métricas D3 */}
       <ProductionMetricsCard orders={orders} onGoToNewProject={onNewProject} />
 
@@ -143,6 +216,24 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           <Layers className="w-4 h-4" />
           <span>Órdenes activas ({orders.length})</span>
         </button>
+
+        {currentUser && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('profile')}
+            className={`px-4 py-2 rounded-[var(--radius-control)] border cursor-pointer flex items-center gap-2 transition-colors ${
+              activeTab === 'profile'
+                ? 'bg-[var(--bg-surface-invert)] text-[var(--text-invert)] border-[var(--border-strong)]'
+                : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--border-color)]'
+            }`}
+          >
+            <UserCheck className="w-4 h-4" />
+            <span>Mis Datos y Facturación</span>
+            {!profileComplete && (
+              <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" title="Faltan datos por completar" />
+            )}
+          </button>
+        )}
       </div>
 
       {activeTab === 'quotes' && (
@@ -486,6 +577,62 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     </div>
                   </div>
 
+                  {/* Documentos tributarios adjuntos por taller (Boleta / Factura) */}
+                  <div className="editorial-panel-firm p-3.5 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                        <ReceiptText className="w-4 h-4 text-[var(--accent-primary)]" />
+                        <span>Documentos tributarios (SII)</span>
+                      </span>
+                      {(!order.taxDocuments || order.taxDocuments.length === 0) && (
+                        <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                          Boleta / factura pendiente de emisión
+                        </span>
+                      )}
+                    </div>
+
+                    {order.taxDocuments && order.taxDocuments.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {order.taxDocuments.map((taxDoc) => {
+                          const safeLink = sanitizeHttpsUrl(taxDoc.pdfUrl);
+                          return (
+                            <div
+                              key={taxDoc.id}
+                              className="bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-[var(--radius-control)] p-2.5 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <div className="space-y-0.5 font-mono text-[11px]">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-bold text-[var(--text-primary)]">
+                                    {formatTaxDocKindLabel(taxDoc.kind)}
+                                  </span>
+                                  <span className="text-[var(--text-muted)]">·</span>
+                                  <span className="text-[var(--text-secondary)]">
+                                    {formatTaxDocStageLabel(taxDoc.stage)}
+                                  </span>
+                                </div>
+                                <div className="text-[var(--text-secondary)]">
+                                  Folio #{taxDoc.folio} · ${Math.round(taxDoc.amountClp).toLocaleString('es-CL')} CLP · {taxDoc.issuedAt}
+                                </div>
+                              </div>
+
+                              {safeLink && (
+                                <a
+                                  href={safeLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="editorial-btn editorial-btn-ghost px-2.5 py-1 text-[11px]"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  <span>Ver / Descargar PDF</span>
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--border-subtle)] text-xs">
                     <div className="flex items-center gap-4 font-mono text-[var(--text-secondary)] text-[11px]">
                       <span>Transportista: {order.shipping?.carrierMethod?.toUpperCase() || 'STARKEN'}</span>
@@ -532,6 +679,17 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             })
           )}
         </div>
+      )}
+
+      {activeTab === 'profile' && currentUser && (
+        <ClientProfilePanel
+          user={currentUser}
+          onSave={async (patch) => {
+            if (onUpdateUserProfile) {
+              await onUpdateUserProfile(patch);
+            }
+          }}
+        />
       )}
 
       {selectedRouteOrder && (

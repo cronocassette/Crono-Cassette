@@ -26,6 +26,23 @@ export {
 
 export type UserRole = 'GUEST' | 'CLIENT' | 'ADMIN';
 
+export type TaxDocPreference = 'BOLETA' | 'FACTURA';
+
+export type TaxDocumentKind = 'BOLETA_39' | 'FACTURA_33';
+
+export type TaxDocumentStage = 'DEPOSIT_50' | 'BALANCE_50' | 'TOTAL';
+
+export interface TaxDocumentRecord {
+  id: string;
+  kind: TaxDocumentKind;
+  stage: TaxDocumentStage;
+  folio: string;
+  amountClp: number;
+  issuedAt: string;
+  pdfUrl?: string;
+  notes?: string;
+}
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -35,6 +52,11 @@ export interface UserProfile {
   companyOrLabel?: string;
   phone?: string;
   rut?: string;
+  giro?: string;
+  addressLine1?: string;
+  city?: string;
+  postalCode?: string;
+  taxDocPreference?: TaxDocPreference;
 }
 
 export type OrderStatus =
@@ -220,6 +242,7 @@ export interface CassetteOrder {
   updatedAt: string;
   productionLogs: ProductionLogEntry[];
   stageAssignments?: OrderStageAssignment[];
+  taxDocuments?: TaxDocumentRecord[];
 }
 
 /**

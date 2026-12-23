@@ -24,6 +24,7 @@ import {
 import {
   DEFAULT_C0_SHELLS,
   DEFAULT_INDEXED_PRICING,
+  VOLUME_TIERS,
   calculateCassetteQuote,
   normalizePricingMatrix
 } from '../lib/pricingEngine';
@@ -717,24 +718,23 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
                         className={inputCls}
                       />
                     </div>
-                    <div>
-                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Arranque 50-75 uds</label>
+                    <div className="col-span-2">
+                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                        Arranque imprenta fijo por orden (CLP · Opción A sin saltos)
+                      </label>
                       <input
                         type="number"
                         min={0}
                         value={formData.caratulaSetup50a75Clp}
-                        onChange={(e) => updateNum('caratulaSetup50a75Clp', e.target.value)}
-                        className={inputCls}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Arranque 76-100 uds</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={formData.caratulaSetup75a100Clp}
-                        onChange={(e) => updateNum('caratulaSetup75a100Clp', e.target.value)}
-                        className={inputCls}
+                        onChange={(e) => {
+                          const val = Math.max(0, parseFloat(e.target.value) || 0);
+                          setFormData((prev) => ({
+                            ...prev,
+                            caratulaSetup50a75Clp: val,
+                            caratulaSetup75a100Clp: val
+                          }));
+                        }}
+                        className={highlightInputCls}
                       />
                     </div>
                   </div>
@@ -798,7 +798,7 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Utilidad &lt; 50 Uds (% Fija)</label>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Utilidad &lt; 50 Uds (% · default 10%)</label>
                   <input
                     type="number"
                     min={0}
@@ -810,7 +810,7 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Utilidad ≥ 50 Uds (% Var.)</label>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Utilidad ≥ 50 Uds (% · default 10%)</label>
                   <input
                     type="number"
                     min={0}
@@ -880,9 +880,9 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
                   <span className="text-[var(--text-muted)]">Uds:</span>
                   <input
                     type="number"
-                    min={25}
+                    min={30}
                     value={simUnits}
-                    onChange={(e) => setSimUnits(Math.max(25, parseInt(e.target.value) || 100))}
+                    onChange={(e) => setSimUnits(Math.max(30, parseInt(e.target.value) || 100))}
                     className="w-14 bg-transparent font-bold text-right tabular-nums text-[var(--text-primary)] focus:outline-none"
                   />
                 </label>
@@ -1031,6 +1031,88 @@ export const AdminPricingManager: React.FC<AdminPricingManagerProps> = ({
               operators={operators}
               compact
             />
+
+            {/* Escala comparativa de los 9 tramos (Opción A: utilidad pareja + fijos reales diluidos) */}
+            <div className="editorial-panel-firm p-4 space-y-3">
+              <div>
+                <h4 className="font-display font-bold text-sm text-[var(--text-primary)]">
+                  Curva de Precios por Volumen · 9 Tramos (30 a 500 copias)
+                </h4>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  Con utilidad pareja y arranque fijo único, el unitario baja automáticamente al repartir el tiempo de la Tapematic y la imprenta entre más unidades.
+                </p>
+              </div>
+              <div className="overflow-x-auto border border-[var(--border-color)] rounded-[var(--radius-control)] bg-[var(--bg-surface)]">
+                <table className="w-full text-left text-xs border-collapse font-mono tabular-nums">
+                  <thead>
+                    <tr className="bg-[var(--bg-surface-alt)] border-b border-[var(--border-color)] text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                      <th className="py-2 px-3 font-sans">Cantidad</th>
+                      <th className="py-2 px-3 text-right">Fijos / ud</th>
+                      <th className="py-2 px-3 text-right">Total CLP</th>
+                      <th className="py-2 px-3 text-right">Unitario CLP</th>
+                      <th className="py-2 px-3 text-right">Ahorro vs 30</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {(() => {
+                      const base30 = calculateCassetteQuote(
+                        { ...simBaseInput, quantity: 30, assemblyMode: 'AUTO' },
+                        formData
+                      );
+                      return VOLUME_TIERS.map((tierQty) => {
+                        const q = calculateCassetteQuote(
+                          { ...simBaseInput, quantity: tierQty, assemblyMode: 'AUTO' },
+                          formData
+                        );
+                        const printSetupClp =
+                          simJCard !== 'NONE' ? Math.max(0, formData.caratulaSetup50a75Clp || 0) : 0;
+                        const fixedPerUnit =
+                          (q.costStructure.tallerInternalTotalClp + printSetupClp) / tierQty;
+                        const savePct =
+                          base30.unitPriceClp > 0
+                            ? ((base30.unitPriceClp - q.unitPriceClp) / base30.unitPriceClp) * 100
+                            : 0;
+                        const isSelected = simUnits === tierQty;
+                        return (
+                          <tr
+                            key={tierQty}
+                            onClick={() => setSimUnits(tierQty)}
+                            className={`cursor-pointer transition-colors ${
+                              isSelected
+                                ? 'bg-[var(--bg-surface-invert)] text-[var(--text-invert)] font-bold'
+                                : 'hover:bg-[var(--bg-surface-alt)]'
+                            }`}
+                          >
+                            <td className="py-2 px-3 font-sans font-semibold">
+                              {tierQty} uds
+                            </td>
+                            <td className="py-2 px-3 text-right opacity-80">
+                              {formatClp(fixedPerUnit)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold">
+                              {formatClp(q.totalAmountClp)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold">
+                              {formatClp(q.unitPriceClp)}
+                            </td>
+                            <td
+                              className="py-2 px-3 text-right"
+                              style={
+                                !isSelected && savePct > 0
+                                  ? { color: 'var(--status-ok-text)' }
+                                  : undefined
+                              }
+                            >
+                              {tierQty === 30 ? 'Base' : `-${savePct.toFixed(1)}%`}
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </form>
       )}

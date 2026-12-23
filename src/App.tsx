@@ -37,6 +37,13 @@ import { AuthModal } from './components/AuthModal';
 import { CartDrawer, StoreCheckoutPayload } from './components/CartDrawer';
 import { ArtworkPreflightModal } from './components/ArtworkPreflightModal';
 import { PaymentModal } from './components/PaymentModal';
+import type { WebpayVoucherData } from './services/transbankWebpay';
+import {
+  fetchWebpayStatus,
+  mapStatusResponseToVoucher,
+  parseWebpayReturnParams,
+  stripWebpayReturnParamsFromUrl
+} from './lib/webpayHelpers';
 import {
   UserProfile,
   StoreRelease,
@@ -55,7 +62,8 @@ import {
   StoreOrder,
   AudioInspectionData,
   CompensationConfig,
-  OrderStageAssignment
+  OrderStageAssignment,
+  TaxDocumentRecord
 } from './types';
 import {
   DEFAULT_INDEXED_PRICING,
@@ -343,6 +351,7 @@ export default function App() {
     stage: 'DEPOSIT_50' | 'BALANCE_50' | 'STORE_PURCHASE';
     amountClp: number;
     customerEmail: string;
+    initialVoucher?: WebpayVoucherData | null;
   }>({
     isOpen: false,
     orderId: '',
@@ -351,8 +360,11 @@ export default function App() {
     artistName: '',
     stage: 'DEPOSIT_50',
     amountClp: 0,
-    customerEmail: 'contacto@cronocassette.cl'
+    customerEmail: 'contacto@cronocassette.cl',
+    initialVoucher: null
   });
+
+  const webpayReturnHandledRef = useRef(false);
 
   const seededRef = useRef(false);
 
@@ -492,7 +504,7 @@ export default function App() {
             ...existing,
             id: fbUser.uid,
             email: existing.email || fbUser.email || '',
-            name: fbUser.displayName || existing.name || 'Usuario Crono',
+            name: existing.name || fbUser.displayName || 'Usuario Crono',
             role: resolvedRole,
             avatar: fbUser.photoURL || existing.avatar
           };
@@ -1406,6 +1418,70 @@ export default function App() {
     }
   };
 
+  const handleUpdateUserProfile = async (patch: Partial<UserProfile>) => {
+    if (!currentUser) return;
+    const prevUser = currentUser;
+    const nextUser: UserProfile = {
+      ...currentUser,
+      ...patch
+    };
+    setCurrentUser(nextUser);
+    try {
+      await updateDoc(
+        doc(db, 'users', currentUser.id),
+        stripUndefined({
+          name: patch.name,
+          companyOrLabel: patch.companyOrLabel,
+          phone: patch.phone,
+          rut: patch.rut,
+          giro: patch.giro,
+          addressLine1: patch.addressLine1,
+          city: patch.city,
+          postalCode: patch.postalCode,
+          taxDocPreference: patch.taxDocPreference,
+          updatedAt: serverTimestamp()
+        })
+      );
+      showToast('Tus datos de despacho y facturación quedaron guardados.');
+    } catch (err) {
+      setCurrentUser(prevUser);
+      logCronoDebug(`Error actualizando perfil en users/${currentUser.id}`, err);
+      showToast(
+        'No se pudo guardar tu perfil. Recuerda publicar las nuevas reglas (firestore.rules) en Firebase Console.',
+        'error'
+      );
+    }
+  };
+
+  const handleSaveOrderTaxDocuments = async (
+    orderId: string,
+    docs: TaxDocumentRecord[]
+  ) => {
+    const prevDocs = orders.find((o) => o.id === orderId)?.taxDocuments;
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, taxDocuments: docs } : o))
+    );
+    try {
+      await updateDoc(
+        doc(db, 'orders', orderId),
+        stripUndefined({
+          taxDocuments: docs,
+          updatedAt: serverTimestamp()
+        })
+      );
+      showToast('Boletas / facturas actualizadas en la orden.');
+    } catch (err) {
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, taxDocuments: prevDocs } : o))
+      );
+      logCronoDebug(`Error guardando taxDocuments en orders/${orderId}`, err);
+      showToast(
+        'No se pudo guardar en Firestore. Recuerda publicar las nuevas reglas (firestore.rules) en Firebase Console.',
+        'error'
+      );
+    }
+  };
+
   const handleApprovePreflight = async (orderId: string, operatorNotes: string) => {
     const order = orders.find((o) => o.id === orderId);
     if (!order) return;
@@ -1642,6 +1718,128 @@ export default function App() {
     }
   };
 
+  // Maneja el retorno desde Transbank Webpay Plus (?webpay=ok|rejected|aborted|timeout|error)
+  useEffect(() => {
+    if (webpayReturnHandledRef.current) return;
+    const ret = parseWebpayReturnParams(window.location.search);
+    if (!ret) return;
+
+    const cleanUrl = stripWebpayReturnParamsFromUrl(window.location.href);
+
+    if (ret.outcome === 'aborted') {
+      webpayReturnHandledRef.current = true;
+      window.history.replaceState({}, '', cleanUrl);
+      showToast('Pago cancelado en Transbank. No se realizó ningún cobro.', 'error');
+      return;
+    }
+    if (ret.outcome === 'timeout') {
+      webpayReturnHandledRef.current = true;
+      window.history.replaceState({}, '', cleanUrl);
+      showToast('La sesión de pago en Transbank expiró. Intenta nuevamente.', 'error');
+      return;
+    }
+    if (ret.outcome === 'rejected') {
+      webpayReturnHandledRef.current = true;
+      window.history.replaceState({}, '', cleanUrl);
+      showToast('El pago fue rechazado por tu banco o Transbank.', 'error');
+      return;
+    }
+    if (ret.outcome === 'error' || !ret.token) {
+      webpayReturnHandledRef.current = true;
+      window.history.replaceState({}, '', cleanUrl);
+      showToast('No pudimos confirmar el pago con Transbank. Revisa tu portal o escríbenos.', 'error');
+      return;
+    }
+
+    // Para resultado 'ok', esperamos a que Firebase Auth cargue la sesión del usuario
+    const fbUser = auth.currentUser;
+    if (!currentUser || !fbUser) return;
+
+    webpayReturnHandledRef.current = true;
+    window.history.replaceState({}, '', cleanUrl);
+
+    (async () => {
+      try {
+        const idToken = await fbUser.getIdToken();
+        const statusResp = await fetchWebpayStatus(idToken, ret.token!);
+        const voucher = mapStatusResponseToVoucher(statusResp);
+        if (statusResp.stage === 'STORE_PURCHASE') {
+          setCart([]);
+          setPendingStoreCheckout(null);
+        } else {
+          setCurrentView('dashboard');
+        }
+        setPaymentModalState({
+          isOpen: true,
+          orderId: statusResp.orderId,
+          orderNumber: statusResp.orderNumber,
+          projectTitle: statusResp.projectTitle,
+          artistName: statusResp.artistName,
+          stage: statusResp.stage,
+          amountClp: voucher?.amountClp || 0,
+          customerEmail: currentUser.email,
+          initialVoucher: voucher
+        });
+        showToast(`¡Pago confirmado por Transbank! Orden ${statusResp.orderNumber}.`);
+      } catch (err) {
+        logCronoDebug('Error consultando comprobante Webpay', err);
+        showToast('Tu pago fue recibido, pero no pudimos cargar el comprobante ahora.', 'error');
+      }
+    })();
+  }, [currentUser]);
+
+  // Enlace directo desde el correo ("Pagar saldo 50% ahora →") -> ?view=dashboard&payOrder=<orderId>
+  const payOrderDeepLinkHandledRef = useRef(false);
+  useEffect(() => {
+    if (payOrderDeepLinkHandledRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const viewParam = params.get('view');
+    const payOrderId = params.get('payOrder')?.trim();
+    if (viewParam !== 'dashboard' && !payOrderId) return;
+
+    if (!currentUser) {
+      setIsAuthModalOpen(true);
+      return;
+    }
+
+    if (viewParam === 'dashboard') {
+      setCurrentView('dashboard');
+    }
+
+    if (!payOrderId) {
+      payOrderDeepLinkHandledRef.current = true;
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('view');
+      window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+      return;
+    }
+
+    const targetOrder = orders.find((o) => o.id === payOrderId);
+    if (!targetOrder) return;
+
+    payOrderDeepLinkHandledRef.current = true;
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('payOrder');
+    cleanUrl.searchParams.delete('view');
+    window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+
+    if (targetOrder.status === 'QA_PASSED_AWAITING_BALANCE' && !targetOrder.balancePaid) {
+      setPaymentModalState({
+        isOpen: true,
+        orderId: targetOrder.id,
+        orderNumber: targetOrder.orderNumber,
+        projectTitle: targetOrder.projectTitle,
+        artistName: targetOrder.artistName,
+        stage: 'BALANCE_50',
+        amountClp: Math.round(targetOrder.quote.balanceDueAmountClp),
+        customerEmail: targetOrder.customerEmail,
+        initialVoucher: null
+      });
+    } else if (targetOrder.balancePaid) {
+      showToast(`La orden ${targetOrder.orderNumber} ya tiene su saldo 50% pagado.`);
+    }
+  }, [currentUser, orders]);
+
   return (
     <div className={`min-h-screen bg-archival-canvas transition-colors duration-150 ${isDarkMode ? 'dark' : ''}`}>
       {toast && (
@@ -1708,6 +1906,8 @@ export default function App() {
           <ClientDashboard
             orders={orders}
             savedQuotes={savedQuotes}
+            currentUser={currentUser}
+            onUpdateUserProfile={handleUpdateUserProfile}
             onNewProject={() => {
               setQuoteToEdit(null);
               handleNavigate('configurator');
@@ -1744,6 +1944,7 @@ export default function App() {
             onRejectPreflight={handleRejectPreflight}
             onReplaceFileByAdmin={handleReplaceFileByAdmin}
             onSaveOrderStageAssignments={handleSaveOrderStageAssignments}
+            onSaveOrderTaxDocuments={handleSaveOrderTaxDocuments}
             operators={operators}
             pricingMatrix={pricingMatrix}
             compensationConfig={compensationConfig}
@@ -1823,7 +2024,9 @@ export default function App() {
       {paymentModalState.isOpen && (
         <PaymentModal
           isOpen={paymentModalState.isOpen}
-          onClose={() => setPaymentModalState((prev) => ({ ...prev, isOpen: false }))}
+          onClose={() =>
+            setPaymentModalState((prev) => ({ ...prev, isOpen: false, initialVoucher: null }))
+          }
           orderNumber={paymentModalState.orderNumber}
           orderId={paymentModalState.orderId}
           projectTitle={paymentModalState.projectTitle}
@@ -1831,6 +2034,9 @@ export default function App() {
           stage={paymentModalState.stage}
           amountClp={paymentModalState.amountClp}
           customerEmail={paymentModalState.customerEmail}
+          defaultRut={currentUser?.rut}
+          storeCheckoutPayload={pendingStoreCheckout}
+          initialVoucher={paymentModalState.initialVoucher}
           onPaymentSuccess={handlePaymentSuccess}
         />
       )}

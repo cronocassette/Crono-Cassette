@@ -144,6 +144,18 @@ export interface CassetteQuoteResult {
 
 export const STANDARD_C_BRACKETS = [10, 20, 30, 45, 60, 74, 90, 100, 110];
 
+export const VOLUME_TIERS = [30, 40, 50, 75, 100, 150, 200, 250, 500] as const;
+
+export function getAdjacentVolumeTier(current: number, direction: 'prev' | 'next'): number {
+  const safe = Math.max(0, Math.floor(Number(current) || 0));
+  if (direction === 'next') {
+    const higher = VOLUME_TIERS.find((t) => t > safe);
+    return higher ?? VOLUME_TIERS[VOLUME_TIERS.length - 1];
+  }
+  const lower = [...VOLUME_TIERS].reverse().find((t) => t < safe);
+  return lower ?? 0;
+}
+
 /**
  * Matriz por defecto calibrada exactamente con "Crono Plantilla Marzo 2024 C60.xlsx"
  */
@@ -184,7 +196,7 @@ export const DEFAULT_INDEXED_PRICING: IndexedPricingMatrix = {
   caratulaPanel2UnitClp: 700,
   caratulaPanel3UnitClp: 850,
   caratulaPanel4PlusUnitClp: 1050,
-  caratulaSetup50a75Clp: 15000,
+  caratulaSetup50a75Clp: 20000,
   caratulaSetup75a100Clp: 20000,
   trasladoImprentaClp: 0,
 
@@ -194,7 +206,7 @@ export const DEFAULT_INDEXED_PRICING: IndexedPricingMatrix = {
   selladoUnitClp: 400,
   otroFinalClp: 0,
   utilidadMenor50Pct: 10,
-  utilidadMayorIgual50Pct: 15,
+  utilidadMayorIgual50Pct: 10,
   analogPreMasteringClp: 80000,
   ivaPct: 0,
   usdToClpRate: 960
@@ -407,11 +419,73 @@ export function calculateCassetteQuote(
   const toUsd = (clp: number) => +(clp / rateClp).toFixed(2);
 
   // 1. Cantidad y Número de Cintas
-  const minQty = 25;
-  const quantity = Math.max(minQty, Math.floor(input.quantity || 100));
+  // Si la cantidad es 0 (inicio limpio del cotizador), devolver cotización en $0 CLP
+  if (!input.quantity || input.quantity <= 0) {
+    const sideAMinZ = Math.max(0, input.sideAMinutes || 0);
+    const sideASecZ = Math.max(0, Math.min(59, input.sideASeconds || 0));
+    const sideBMinZ = Math.max(0, input.sideBMinutes || 0);
+    const sideBSecZ = Math.max(0, Math.min(59, input.sideBSeconds || 0));
+    const sideATotZ = sideAMinZ * 60 + sideASecZ;
+    const sideBTotZ = sideBMinZ * 60 + sideBSecZ;
+    const longestZ = Math.max(sideATotZ, sideBTotZ);
+    const rawCZ = Math.max(2, Math.ceil((longestZ / 60) * 2));
+    const bracketZ =
+      STANDARD_C_BRACKETS.find((b) => b >= rawCZ) || Math.min(110, Math.ceil(rawCZ / 5) * 5);
+    return {
+      sideATotalSeconds: sideATotZ,
+      sideBTotalSeconds: sideBTotZ,
+      longestSideSeconds: longestZ,
+      calculatedCLength: rawCZ,
+      bracketedCLength: bracketZ,
+      durationDifferenceSeconds: Math.abs(sideATotZ - sideBTotZ),
+      deadAirSide: 'BALANCED',
+      warnings: [],
+      advisories: ['Selecciona una cantidad desde 30 copias para calcular tu cotización.'],
+      costStructure: {
+        assemblyMode: input.assemblyMode || pricing.dimensionadoModoDefault || 'AUTO',
+        cassetteBaseUnitClp: 0,
+        cassetteBaseTotalClp: 0,
+        tallerInternalTotalClp: 0,
+        imprentaCassetteTotalClp: 0,
+        imprentaCaratulasTotalClp: 0,
+        selladoExtrasTotalClp: 0,
+        productionSubtotalClp: 0,
+        netProductionCostClp: 0,
+        utilityPct: pricing.utilidadMayorIgual50Pct,
+        utilityAmountClp: 0,
+        preMasteringClp: 0,
+        manualModeWorkshopTotalClp: 0
+      },
+      quantity: 0,
+      unitPriceClp: 0,
+      subtotalClp: 0,
+      estimatedShippingClp: 0,
+      estimatedTaxClp: 0,
+      totalAmountClp: 0,
+      depositAmountClp: 0,
+      balanceDueAmountClp: 0,
+      unitPriceUsd: 0,
+      subtotalUsd: 0,
+      setupFeesUsd: 0,
+      estimatedShippingUsd: 0,
+      estimatedTaxUsd: 0,
+      totalAmountUsd: 0,
+      depositAmountUsd: 0,
+      balanceDueAmountUsd: 0,
+      usdToClpRate: rateClp,
+      items: [],
+      turnaroundDays: 0,
+      estimatedCompletionWeeks: 'Selecciona desde 30 copias'
+    };
+  }
+
+  const minQty = 30;
+  const quantity = Math.max(minQty, Math.floor(input.quantity));
   const tapeMultiplier = Math.max(1, input.numberOfTapes || 1);
   if (quantity < 50) {
-    warnings.push(`Tirada corta inferior a 50 unidades (${quantity} uds): aplica utilidad fija de ${pricing.utilidadMenor50Pct}%.`);
+    warnings.push(
+      `Tirada corta (${quantity} uds): los costos fijos de Tapematic e imprenta se reparten entre menos copias.`
+    );
   }
 
   // 2. Duración y Longitud de Cinta C-Length
@@ -754,12 +828,8 @@ export function calculateCassetteQuote(
   }
 
   if (input.jCardType !== 'NONE' && caratulaUnitClp > 0) {
-    let caratulaSetupClp = 0;
-    if (quantity <= 75) {
-      caratulaSetupClp = pricing.caratulaSetup50a75Clp;
-    } else if (quantity <= 100) {
-      caratulaSetupClp = pricing.caratulaSetup75a100Clp;
-    }
+    // Opción A: arranque fijo único de imprenta por orden (sin saltos artificiales entre tramos)
+    const caratulaSetupClp = Math.max(0, Math.round(pricing.caratulaSetup50a75Clp || 0));
 
     const caratulaPrintTotal = caratulaUnitClp * quantity + caratulaSetupClp;
     imprentaCaratulasTotalClp += caratulaPrintTotal;
@@ -774,7 +844,7 @@ export function calculateCassetteQuote(
       totalCostUsd: toUsd(caratulaPrintTotal),
       description:
         caratulaSetupClp > 0
-          ? `Impresión 4/4 con trazado (${quantity} uds × $${caratulaUnitClp.toLocaleString('es-CL')}) + arranque tirada corta ($${caratulaSetupClp.toLocaleString('es-CL')} CLP).`
+          ? `Impresión 4/4 con trazado (${quantity} uds × $${caratulaUnitClp.toLocaleString('es-CL')}) + arranque fijo imprenta ($${caratulaSetupClp.toLocaleString('es-CL')} CLP).`
           : `Impresión 4/4 doble faz con trazado y plegado profesional (${quantity} uds × $${caratulaUnitClp.toLocaleString('es-CL')} CLP).`
     });
   }

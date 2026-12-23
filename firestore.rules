@@ -64,6 +64,11 @@ service cloud.firestore {
         && (!('companyOrLabel' in data) || (data.companyOrLabel is string && data.companyOrLabel.size() <= 140))
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
         && (!('rut' in data) || (data.rut is string && data.rut.size() <= 30))
+        && (!('giro' in data) || (data.giro is string && data.giro.size() <= 140))
+        && (!('addressLine1' in data) || (data.addressLine1 is string && data.addressLine1.size() <= 200))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && (!('postalCode' in data) || (data.postalCode is string && data.postalCode.size() <= 20))
+        && (!('taxDocPreference' in data) || data.taxDocPreference in ['BOLETA', 'FACTURA'])
         && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 500));
     }
 
@@ -74,7 +79,10 @@ service cloud.firestore {
       allow create: if isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().keys().hasAll(['id', 'email', 'name', 'role', 'createdAt', 'updatedAt'])
-        && incoming().keys().hasOnly(['id', 'email', 'name', 'role', 'avatar', 'companyOrLabel', 'phone', 'rut', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly([
+          'id', 'email', 'name', 'role', 'avatar', 'companyOrLabel', 'phone', 'rut',
+          'giro', 'addressLine1', 'city', 'postalCode', 'taxDocPreference', 'createdAt', 'updatedAt'
+        ])
         && incoming().id == userId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -85,7 +93,10 @@ service cloud.firestore {
 
       allow update: if isValidId(userId)
         && isValidUserProfile(incoming())
-        && incoming().keys().hasOnly(['id', 'email', 'name', 'role', 'avatar', 'companyOrLabel', 'phone', 'rut', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly([
+          'id', 'email', 'name', 'role', 'avatar', 'companyOrLabel', 'phone', 'rut',
+          'giro', 'addressLine1', 'city', 'postalCode', 'taxDocPreference', 'createdAt', 'updatedAt'
+        ])
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
@@ -95,7 +106,10 @@ service cloud.firestore {
             isOwner(userId)
             && incoming().role == existing().role
             && incoming().email == existing().email
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatar', 'companyOrLabel', 'phone', 'rut', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'avatar', 'companyOrLabel', 'phone', 'rut',
+              'giro', 'addressLine1', 'city', 'postalCode', 'taxDocPreference', 'updatedAt'
+            ])
           )
         );
 
@@ -324,7 +338,7 @@ service cloud.firestore {
           'audioSideA', 'audioSideB', 'digitalProof', 'preflightReview', 'shipping', 'billing',
           'depositPaid', 'depositPaidAt', 'depositIntentId', 'balancePaid', 'balancePaidAt', 'balanceIntentId',
           'factoryNotes', 'qaPhotos', 'trackingNumber', 'carrierName', 'createdAt', 'updatedAt', 'productionLogs',
-          'stageAssignments'
+          'stageAssignments', 'taxDocuments'
         ])
         && data.id is string && data.id.size() <= 128
         && data.orderNumber is string && data.orderNumber.size() >= 3 && data.orderNumber.size() <= 40
@@ -339,7 +353,8 @@ service cloud.firestore {
         && data.balancePaid is bool
         && (!('factoryNotes' in data) || (data.factoryNotes is string && data.factoryNotes.size() <= 1500))
         && (!('trackingNumber' in data) || (data.trackingNumber is string && data.trackingNumber.size() <= 80))
-        && (!('stageAssignments' in data) || (data.stageAssignments is list && data.stageAssignments.size() <= 20));
+        && (!('stageAssignments' in data) || (data.stageAssignments is list && data.stageAssignments.size() <= 20))
+        && (!('taxDocuments' in data) || (data.taxDocuments is list && data.taxDocuments.size() <= 10));
     }
 
     match /orders/{orderId} {
@@ -434,6 +449,25 @@ service cloud.firestore {
         && incoming().id == operatorId
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(operatorId) && isAdmin();
+    }
+
+    // ========================================================
+    // /webpayTransactions/{tokenId} — Registro de Pagos Webpay
+    // Solo escrito por Cloud Functions (Admin SDK). Lectura dueño/admin.
+    // ========================================================
+    match /webpayTransactions/{tokenId} {
+      allow get: if isValidId(tokenId) && isVerified() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ========================================================
+    // /emailLogs/{logId} — Registro de Correos Automáticos
+    // Solo escrito por Cloud Functions (Admin SDK). Lectura solo admin.
+    // ========================================================
+    match /emailLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
     }
   }
 }

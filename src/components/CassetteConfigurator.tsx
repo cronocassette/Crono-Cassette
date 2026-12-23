@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Disc,
   Layers,
@@ -30,6 +30,8 @@ import {
   NorelcoCaseStyleType,
   DimensionadoModeType,
   DEFAULT_C0_SHELLS,
+  VOLUME_TIERS,
+  getAdjacentVolumeTier,
   formatJCardLabel
 } from '../lib/pricingEngine';
 import { AudioMasterInspector } from './AudioMasterInspector';
@@ -48,6 +50,7 @@ import { ShareQuotePdfModal } from './ShareQuotePdfModal';
 import { buildQuotePdfDocumentData } from '../lib/quotePdf';
 import { CloudFileSlotCard } from './CloudFileSlotCard';
 import { ensureDriveAccessToken, getDriveAccessToken } from '../firebase';
+import { formatRutChileno, validateRutChileno } from '../services/transbankWebpay';
 
 /**
  * Diagrama de plegado esquemático para carátulas J-Card
@@ -256,7 +259,7 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
   );
 
   const [printMethod, setPrintMethod] = useState<ShellPrintMethodType>(
-    initialQuoteToEdit?.config?.printMethod || 'DIRECT_UV_LED_4COLOR'
+    initialQuoteToEdit?.config?.printMethod || 'NONE_BLANK'
   );
 
   const [packagingCase, setPackagingCase] = useState<NorelcoCaseStyleType>(
@@ -267,11 +270,11 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
   );
 
   const [jCardType, setJCardType] = useState<JCardStyleType>(
-    initialQuoteToEdit?.config?.jCardType || 'J_2_EXTENDED'
+    initialQuoteToEdit?.config?.jCardType || 'NONE'
   );
 
   const [polyShrinkwrapped, setPolyShrinkwrapped] = useState<boolean>(
-    initialQuoteToEdit?.config?.polyShrinkwrapped ?? true
+    initialQuoteToEdit?.config?.polyShrinkwrapped ?? false
   );
   const [includeBarcodeStickers, setIncludeBarcodeStickers] = useState<boolean>(
     initialQuoteToEdit?.config?.includeBarcodeStickers || false
@@ -295,28 +298,42 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
   const [shippingContactName, setShippingContactName] = useState(
     initialQuoteToEdit?.shipping?.fullName || currentUser?.name || ''
   );
-  const [shippingPhone, setShippingPhone] = useState(initialQuoteToEdit?.shipping?.phone || '+56 9 8765 4321');
-  const [shippingAddressLine1, setShippingAddressLine1] = useState(
-    initialQuoteToEdit?.shipping?.addressLine1 || 'Av. Providencia 1240, Depto 402'
+  const [shippingPhone, setShippingPhone] = useState(
+    initialQuoteToEdit?.shipping?.phone || currentUser?.phone || ''
   );
-  const [shippingCity, setShippingCity] = useState(initialQuoteToEdit?.shipping?.city || 'Santiago');
+  const [shippingAddressLine1, setShippingAddressLine1] = useState(
+    initialQuoteToEdit?.shipping?.addressLine1 || currentUser?.addressLine1 || ''
+  );
+  const [shippingCity, setShippingCity] = useState(
+    initialQuoteToEdit?.shipping?.city || currentUser?.city || ''
+  );
   const [shippingPostalCode, setShippingPostalCode] = useState(
-    initialQuoteToEdit?.shipping?.postalCode || '7500000'
+    initialQuoteToEdit?.shipping?.postalCode || currentUser?.postalCode || ''
   );
   const [sameBilling, setSameBilling] = useState(true);
-  const [billingRUT, setBillingRUT] = useState(initialQuoteToEdit?.billing?.taxIdRUT || '76.543.210-K');
+  const [billingRUT, setBillingRUT] = useState(
+    initialQuoteToEdit?.billing?.taxIdRUT || currentUser?.rut || ''
+  );
+
+  const hydratedUserIdRef = useRef<string | null>(currentUser?.id || null);
 
   useEffect(() => {
-    if (currentUser?.name && !shippingContactName) {
-      setShippingContactName(currentUser.name);
-    }
-  }, [currentUser, shippingContactName]);
+    if (!currentUser || initialQuoteToEdit) return;
+    if (hydratedUserIdRef.current === currentUser.id) return;
+    hydratedUserIdRef.current = currentUser.id;
+    setShippingContactName((prev) => prev || currentUser.name || '');
+    setShippingPhone((prev) => prev || currentUser.phone || '');
+    setShippingAddressLine1((prev) => prev || currentUser.addressLine1 || '');
+    setShippingCity((prev) => prev || currentUser.city || '');
+    setShippingPostalCode((prev) => prev || currentUser.postalCode || '');
+    setBillingRUT((prev) => prev || currentUser.rut || '');
+  }, [currentUser, initialQuoteToEdit]);
 
   const [audioSourceType, setAudioSourceType] = useState<'DUPLICATE_AUDIO' | 'BLANK_TAPE'>(
     initialQuoteToEdit?.config?.audioSourceType || 'DUPLICATE_AUDIO'
   );
   const [audioUploadTiming, setAudioUploadTiming] = useState<'NOW' | 'LATER'>('NOW');
-  const [quantity, setQuantity] = useState<number>(initialQuoteToEdit?.config?.quantity || 100);
+  const [quantity, setQuantity] = useState<number>(initialQuoteToEdit?.config?.quantity || 0);
   const [sideAMinutes, setSideAMinutes] = useState<number>(initialQuoteToEdit?.config?.sideAMinutes || 20);
   const [sideASeconds, setSideASeconds] = useState<number>(initialQuoteToEdit?.config?.sideASeconds || 45);
   const [sideBMinutes, setSideBMinutes] = useState<number>(initialQuoteToEdit?.config?.sideBMinutes || 19);
@@ -503,6 +520,10 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
   };
 
   const handleSaveToProfile = () => {
+    if (quantity < 30) {
+      showNotification('Selecciona al menos 30 copias para guardar tu cotización.');
+      return;
+    }
     if (!currentUser) {
       onOpenAuthModal();
       return;
@@ -552,10 +573,18 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
   };
 
   const handleShareQuote = () => {
+    if (quantity < 30) {
+      showNotification('Selecciona al menos 30 copias para compartir la cotización.');
+      return;
+    }
     setIsSharePdfOpen(true);
   };
 
   const handleProceedToCheckout = () => {
+    if (quantity < 30) {
+      showNotification('Selecciona al menos 30 copias para enviar el pedido.');
+      return;
+    }
     if (!currentUser) {
       onOpenAuthModal();
       return;
@@ -606,6 +635,9 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
 
   const missingValidationItems = useMemo(() => {
     const list: string[] = [];
+    if (quantity < 30) {
+      list.push('Cantidad de copias (mínimo 30 unidades)');
+    }
     if (!catalogNumber || catalogNumber.trim() === '') {
       list.push('Número de Catálogo (requerido para prensado)');
     }
@@ -619,7 +651,7 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
       list.push('Teléfono de contacto para el transportista (Paso 8)');
     }
     return list;
-  }, [catalogNumber, shippingContactName, shippingAddressLine1, shippingPhone]);
+  }, [quantity, catalogNumber, shippingContactName, shippingAddressLine1, shippingPhone]);
 
   const stepsList = [
     { number: 1, title: 'Tipo de Pedido', badge: 'Casetes', icon: Disc },
@@ -1480,32 +1512,67 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
                 </div>
 
                 <div className="editorial-panel-firm p-4 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-display font-bold text-xs text-[var(--text-primary)]">
                       Datos de facturación / RUT
                     </span>
-                    <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={sameBilling}
-                        onChange={(e) => setSameBilling(e.target.checked)}
-                        className="accent-[var(--accent-primary)]"
-                      />
-                      <span>Misma dirección que envío</span>
-                    </label>
+                    <div className="flex items-center gap-3">
+                      {currentUser?.taxDocPreference && (
+                        <span className="editorial-tag bg-[var(--bg-surface-alt)] text-[var(--text-primary)]">
+                          {currentUser.taxDocPreference === 'FACTURA' ? 'Factura DTE 33' : 'Boleta DTE 39'}
+                        </span>
+                      )}
+                      <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={sameBilling}
+                          onChange={(e) => setSameBilling(e.target.checked)}
+                          className="accent-[var(--accent-primary)]"
+                        />
+                        <span>Misma dirección que envío</span>
+                      </label>
+                    </div>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
-                      RUT o Pasaporte *
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[11px] font-semibold text-[var(--text-secondary)]">
+                        RUT o Pasaporte *
+                      </label>
+                      {billingRUT.trim().length > 0 && validateRutChileno(billingRUT) && (
+                        <span className="font-mono text-[10px] font-bold text-[var(--status-ok-text)]">
+                          RUT válido
+                        </span>
+                      )}
+                      {billingRUT.trim().length >= 8 &&
+                        /^[0-9.\-kK]+$/.test(billingRUT.trim()) &&
+                        !validateRutChileno(billingRUT) && (
+                          <span className="font-mono text-[10px] font-bold text-[var(--status-danger-text)]">
+                            Revisar dígito verificador
+                          </span>
+                        )}
+                    </div>
                     <input
                       type="text"
                       value={billingRUT}
                       onChange={(e) => setBillingRUT(e.target.value)}
-                      placeholder="76.543.210-K"
+                      onBlur={() => {
+                        if (billingRUT.trim() && validateRutChileno(billingRUT)) {
+                          setBillingRUT(formatRutChileno(billingRUT));
+                        }
+                      }}
+                      placeholder="Ej. 76.543.210-K"
                       className={fieldCls}
                     />
                   </div>
+                  {currentUser && (!currentUser.addressLine1 || !currentUser.rut) && (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Tip: puedes guardar estos datos una sola vez en{' '}
+                      <strong className="text-[var(--text-primary)]">
+                        Portal del Cliente → Mis Datos y Facturación
+                      </strong>{' '}
+                      para autocompletar futuras cotizaciones.
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex gap-2.5 pt-2">
@@ -2089,7 +2156,8 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
               <button
                 type="button"
                 onClick={handleSaveToProfile}
-                className="editorial-btn editorial-btn-primary w-full py-2.5 px-3 text-xs"
+                disabled={quantity < 30}
+                className="editorial-btn editorial-btn-primary w-full py-2.5 px-3 text-xs disabled:opacity-50"
               >
                 <Bookmark className="w-3.5 h-3.5" />
                 <span>{currentUser ? 'Guardar cotización' : 'Iniciar sesión y guardar'}</span>
@@ -2098,7 +2166,8 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
               <button
                 type="button"
                 onClick={handleShareQuote}
-                className="editorial-btn editorial-btn-ghost w-full py-2 px-3 text-xs"
+                disabled={quantity < 30}
+                className="editorial-btn editorial-btn-ghost w-full py-2 px-3 text-xs disabled:opacity-50"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Compartir cotización</span>
@@ -2127,13 +2196,16 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
 
             {/* Selector de Cantidad */}
             <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
-              <span className="font-mono text-[11px] uppercase text-[var(--text-muted)] block">Cantidad de copias</span>
+              <span className="font-mono text-[11px] uppercase text-[var(--text-muted)] block">
+                Cantidad de copias (mín. 30)
+              </span>
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setQuantity((q) => Math.max(50, q - 50))}
-                  className="editorial-btn editorial-btn-ghost w-9 h-9 font-mono text-base"
-                  aria-label="Restar 50 copias"
+                  onClick={() => setQuantity((q) => getAdjacentVolumeTier(q, 'prev'))}
+                  disabled={quantity === 0}
+                  className="editorial-btn editorial-btn-ghost w-9 h-9 font-mono text-base disabled:opacity-40"
+                  aria-label="Bajar al tramo anterior de copias"
                 >
                   -
                 </button>
@@ -2142,21 +2214,22 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setQuantity((q) => q + 50)}
-                  className="editorial-btn editorial-btn-ghost w-9 h-9 font-mono text-base"
-                  aria-label="Sumar 50 copias"
+                  onClick={() => setQuantity((q) => getAdjacentVolumeTier(q, 'next'))}
+                  disabled={quantity >= VOLUME_TIERS[VOLUME_TIERS.length - 1]}
+                  className="editorial-btn editorial-btn-ghost w-9 h-9 font-mono text-base disabled:opacity-40"
+                  aria-label="Subir al siguiente tramo de copias"
                 >
                   +
                 </button>
               </div>
 
-              <div className="grid grid-cols-4 gap-1.5 pt-1 font-mono text-[11px] tabular-nums">
-                {[50, 100, 250, 500].map((amt) => (
+              <div className="grid grid-cols-3 gap-1.5 pt-1 font-mono text-[11px] tabular-nums">
+                {VOLUME_TIERS.map((amt) => (
                   <button
                     key={amt}
                     type="button"
                     onClick={() => setQuantity(amt)}
-                    className={`py-1 rounded-[var(--radius-badge)] border cursor-pointer transition-colors ${
+                    className={`py-1.5 rounded-[var(--radius-badge)] border cursor-pointer transition-colors ${
                       quantity === amt
                         ? 'bg-[var(--bg-surface-invert)] text-[var(--text-invert)] border-[var(--border-color)] font-bold'
                         : 'bg-[var(--bg-surface)] border-[var(--border-color)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-alt)]'
@@ -2166,6 +2239,11 @@ export const CassetteConfigurator: React.FC<CassetteConfiguratorProps> = ({
                   </button>
                 ))}
               </div>
+              {quantity === 0 && (
+                <p className="text-[11px] text-center text-[var(--text-muted)] pt-0.5">
+                  Elige desde 30 copias para ver el total en vivo.
+                </p>
+              )}
             </div>
 
             {/* Desglose 50/50 */}

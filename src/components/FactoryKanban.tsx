@@ -9,7 +9,8 @@ import {
   Download,
   BarChart3,
   Cloud,
-  Users
+  Users,
+  ReceiptText
 } from 'lucide-react';
 import {
   OrderStatus,
@@ -18,12 +19,14 @@ import {
   FactoryOperator,
   IndexedPricingMatrix,
   CompensationConfig,
-  OrderStageAssignment
+  OrderStageAssignment,
+  TaxDocumentRecord
 } from '../types';
 import { FactoryRouteSheetModal } from './FactoryRouteSheetModal';
 import { AdminPreflightQCModal } from './AdminPreflightQCModal';
 import { ProductionInsightsPanel } from './ProductionInsightsPanel';
 import { OrderStageAssignmentModal } from './OrderStageAssignmentModal';
+import { OrderTaxDocumentsModal } from './OrderTaxDocumentsModal';
 import { DEFAULT_INDEXED_PRICING } from '../lib/pricingEngine';
 import { DEFAULT_COMPENSATION_CONFIG } from '../lib/compensationEngine';
 import { downloadOrdersCsv } from '../lib/csvExport';
@@ -40,6 +43,10 @@ interface FactoryKanbanProps {
   onSaveOrderStageAssignments?: (
     orderId: string,
     assignments: OrderStageAssignment[]
+  ) => void | Promise<void>;
+  onSaveOrderTaxDocuments?: (
+    orderId: string,
+    docs: TaxDocumentRecord[]
   ) => void | Promise<void>;
   operators?: FactoryOperator[];
   pricingMatrix?: IndexedPricingMatrix;
@@ -68,6 +75,7 @@ export const FactoryKanban: React.FC<FactoryKanbanProps> = ({
   onRejectPreflight,
   onReplaceFileByAdmin,
   onSaveOrderStageAssignments,
+  onSaveOrderTaxDocuments,
   operators = [],
   pricingMatrix = DEFAULT_INDEXED_PRICING,
   compensationConfig = DEFAULT_COMPENSATION_CONFIG,
@@ -76,6 +84,7 @@ export const FactoryKanban: React.FC<FactoryKanbanProps> = ({
   const [selectedRouteOrder, setSelectedRouteOrder] = useState<CassetteOrder | null>(null);
   const [preflightReviewOrderId, setPreflightReviewOrderId] = useState<string | null>(null);
   const [stageAssignOrderId, setStageAssignOrderId] = useState<string | null>(null);
+  const [taxDocsOrderId, setTaxDocsOrderId] = useState<string | null>(null);
   const [filterPriority, setFilterPriority] = useState<string>('ALL');
   const [activeTab, setActiveTab] = useState<'kanban' | 'catalog' | 'insights'>('kanban');
 
@@ -84,6 +93,9 @@ export const FactoryKanban: React.FC<FactoryKanbanProps> = ({
     : null;
   const stageAssignOrder = stageAssignOrderId
     ? orders.find((o) => o.id === stageAssignOrderId) || null
+    : null;
+  const taxDocsOrder = taxDocsOrderId
+    ? orders.find((o) => o.id === taxDocsOrderId) || null
     : null;
 
   const [catalogItems, setCatalogItems] = useState([
@@ -440,6 +452,21 @@ export const FactoryKanban: React.FC<FactoryKanbanProps> = ({
 
                               <button
                                 type="button"
+                                onClick={() => setTaxDocsOrderId(order.id)}
+                                className="editorial-btn editorial-btn-ghost w-full px-2.5 py-1.5 text-[11px]"
+                                title="Registrar o revisar Boleta / Factura SII de esta orden"
+                              >
+                                <ReceiptText className="w-3.5 h-3.5" />
+                                <span>
+                                  Boleta / Factura
+                                  {order.taxDocuments && order.taxDocuments.length > 0
+                                    ? ` (${order.taxDocuments.length})`
+                                    : ''}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
                                 onClick={() => setSelectedRouteOrder(order)}
                                 className="editorial-btn editorial-btn-ghost w-full px-2.5 py-1.5 text-[11px]"
                                 title="Imprimir Hoja de Ruta de 1 Página"
@@ -586,6 +613,18 @@ export const FactoryKanban: React.FC<FactoryKanbanProps> = ({
           onSave={async (orderId, assignments) => {
             if (onSaveOrderStageAssignments) {
               await onSaveOrderStageAssignments(orderId, assignments);
+            }
+          }}
+        />
+      )}
+
+      {taxDocsOrder && (
+        <OrderTaxDocumentsModal
+          order={taxDocsOrder}
+          onClose={() => setTaxDocsOrderId(null)}
+          onSave={async (orderId, docs) => {
+            if (onSaveOrderTaxDocuments) {
+              await onSaveOrderTaxDocuments(orderId, docs);
             }
           }}
         />

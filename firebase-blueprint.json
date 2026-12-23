@@ -13,6 +13,11 @@
         "companyOrLabel": { "type": "string", "maxLength": 140 },
         "phone": { "type": "string", "maxLength": 40 },
         "rut": { "type": "string", "maxLength": 30 },
+        "giro": { "type": "string", "maxLength": 140 },
+        "addressLine1": { "type": "string", "maxLength": 200 },
+        "city": { "type": "string", "maxLength": 80 },
+        "postalCode": { "type": "string", "maxLength": 20 },
+        "taxDocPreference": { "type": "string", "enum": ["BOLETA", "FACTURA"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -213,6 +218,7 @@
         "trackingNumber": { "type": "string", "maxLength": 80 },
         "productionLogs": { "type": "array" },
         "stageAssignments": { "type": "array" },
+        "taxDocuments": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -252,6 +258,38 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "roleTitle", "station", "email", "active", "updatedAt"]
+    },
+    "WebpayTransaction": {
+      "title": "WebpayTransaction",
+      "description": "Registro inmutable de transacción Transbank Webpay Plus creado y confirmado exclusivamente por Cloud Functions.",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["PENDING", "AUTHORIZED", "REJECTED", "ABORTED"] },
+        "env": { "type": "string", "enum": ["integration", "production"] },
+        "stage": { "type": "string", "enum": ["DEPOSIT_50", "BALANCE_50", "STORE_PURCHASE"] },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "expectedAmountClp": { "type": "number" },
+        "buyOrder": { "type": "string", "maxLength": 26 }
+      },
+      "required": ["token", "status", "env", "stage", "orderId", "uid", "expectedAmountClp"]
+    },
+    "EmailLog": {
+      "title": "EmailLog",
+      "description": "Registro idempotente de correos transaccionales enviados vía Resend (solo escrito por Cloud Functions).",
+      "type": "object",
+      "properties": {
+        "eventKey": { "type": "string", "maxLength": 180 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "eventKind": { "type": "string" },
+        "to": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "SENT", "ERROR", "SKIPPED_NOT_CONFIGURED", "SKIPPED_INVALID_EMAIL"] },
+        "providerId": { "type": "string" }
+      },
+      "required": ["eventKey", "orderId", "eventKind", "status"]
     }
   },
   "firestore": {
@@ -294,6 +332,14 @@
     "/operators/{operatorId}": {
       "schema": { "$ref": "#/entities/FactoryOperator" },
       "description": "Nómina editable de operadores y empleados de planta de Crono Cassette."
+    },
+    "/webpayTransactions/{tokenId}": {
+      "schema": { "$ref": "#/entities/WebpayTransaction" },
+      "description": "Auditoría de pagos Webpay Plus (solo escritura desde Cloud Functions)."
+    },
+    "/emailLogs/{logId}": {
+      "schema": { "$ref": "#/entities/EmailLog" },
+      "description": "Registro de avisos automáticos enviados al cliente (solo escritura desde Cloud Functions)."
     }
   }
 }
