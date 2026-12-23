@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   ShieldCheck,
@@ -57,6 +57,16 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const assets = order.assets || {};
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
 
   const handleAddIssue = () => {
     if (newIssueInput.trim() && !detectedIssues.includes(newIssueInput.trim())) {
@@ -234,16 +244,28 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs overflow-y-auto">
-      <div className="editorial-card w-full max-w-3xl my-8 overflow-hidden">
-        {/* Modal Top Header */}
-        <div className="px-6 py-4 bg-[var(--bg-surface-alt)] border-b border-[var(--border-color)] flex items-center justify-between gap-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-5 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="preflight-qc-modal-title"
+        className="editorial-card w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Modal Top Header (siempre visible) */}
+        <div className="shrink-0 px-6 py-4 bg-[var(--bg-surface-alt)] border-b border-[var(--border-color)] flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--bg-surface-invert)] text-[var(--text-invert)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display font-bold text-base text-[var(--text-primary)] truncate">
+              <h2
+                id="preflight-qc-modal-title"
+                className="font-display font-bold text-base text-[var(--text-primary)] truncate"
+              >
                 Inspección Técnica de Archivos (Preflight QC)
               </h2>
               <p className="text-xs font-mono text-[var(--text-secondary)] truncate">
@@ -255,13 +277,13 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Cerrar inspección técnica"
-            className="editorial-btn editorial-btn-ghost p-2"
+            className="editorial-btn editorial-btn-ghost p-2 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5 text-xs">
+        <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5 text-xs">
           {/* Ficha Resumen del Cliente */}
           <div className="editorial-panel-firm p-3.5 grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
@@ -579,31 +601,40 @@ export const AdminPreflightQCModal: React.FC<AdminPreflightQCModalProps> = ({
             />
           </div>
 
-          {/* Botones de Visto Bueno */}
-          <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => onRejectPreflight(order.id, detectedIssues, operatorNotes)}
-              className="editorial-btn px-4 py-2.5 text-xs"
-              style={{
-                backgroundColor: 'var(--status-danger-bg)',
-                borderColor: 'var(--status-danger-border)',
-                color: 'var(--status-danger-text)'
-              }}
-            >
-              <AlertTriangle className="w-4 h-4" />
-              <span>Solicitar correcciones al cliente</span>
-            </button>
+        </div>
 
-            <button
-              type="button"
-              onClick={() => onApprovePreflight(order.id, operatorNotes)}
-              className="editorial-btn editorial-btn-primary flex-1 py-2.5 px-4 text-xs"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Aprobar archivos y avanzar a corte de pancake (Etapa 04)</span>
-            </button>
-          </div>
+        {/* Footer fijo: permite cerrar sin modificar la etapa */}
+        <div className="shrink-0 px-6 py-4 bg-[var(--bg-surface-alt)] border-t border-[var(--border-color)] flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="editorial-btn editorial-btn-ghost px-4 py-2.5 text-xs"
+          >
+            Cerrar
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onRejectPreflight(order.id, detectedIssues, operatorNotes)}
+            className="editorial-btn px-4 py-2.5 text-xs"
+            style={{
+              backgroundColor: 'var(--status-danger-bg)',
+              borderColor: 'var(--status-danger-border)',
+              color: 'var(--status-danger-text)'
+            }}
+          >
+            <AlertTriangle className="w-4 h-4" />
+            <span>Solicitar correcciones</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onApprovePreflight(order.id, operatorNotes)}
+            className="editorial-btn editorial-btn-primary flex-1 py-2.5 px-4 text-xs"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Aprobar y avanzar a Etapa 04</span>
+          </button>
         </div>
       </div>
     </div>
